@@ -13,6 +13,7 @@ required-features = ["test-util"]
 
 [dependencies]
 deadlib-hash = { path = "../deadlib-hash", features = ["std"] }
+bincode = { package = "deadlib-bincode", version = "=2.0.1", path = "../deadlib-bincode" }
 deadlib-math = { path = "../deadlib-math" }
 
 [dev-dependencies]

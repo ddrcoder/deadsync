@@ -1132,6 +1132,7 @@ dependencies = [
 name = "deadlib-present"
 version = "0.1.0"
 dependencies = [
+ "deadlib-bincode",
  "deadlib-collection",
  "deadlib-hash",
  "deadlib-image-io",
@@ -1232,6 +1233,7 @@ name = "deadlib-render-core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "deadlib-bincode",
  "deadlib-hash",
  "deadlib-math",
 ]
@@ -1350,6 +1352,7 @@ name = "deadsync-assets"
 version = "0.1.0"
 dependencies = [
  "deadlib-assets",
+ "deadlib-bincode",
  "deadlib-hash",
  "deadlib-image",
  "deadlib-image-io",
@@ -1431,6 +1434,7 @@ version = "0.1.0"
 name = "deadsync-gameplay"
 version = "0.1.0"
 dependencies = [
+ "deadlib-bincode",
  "deadlib-hash",
  "deadlib-log",
  "deadlib-text",
@@ -1736,6 +1740,7 @@ version = "0.1.0"
 dependencies = [
  "deadlib-assets",
  "deadlib-audio-decode",
+ "deadlib-bincode",
  "deadlib-collection",
  "deadlib-hash",
  "deadlib-image",
