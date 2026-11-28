@@ -35,6 +35,7 @@ use deadsync_gameplay::stage_launch::{StageLaunchPrompt, StageLaunchRequest};
 use deadsync_input::{InputEvent, VirtualAction};
 use deadsync_profile as profile_data;
 use deadsync_score::default_scorebox_mode_text;
+use deadsync_simfile::course::is_autogen_course_path;
 use deadsync_simfile::course::{
     self, COURSE_RATING_ORDER, CourseTotals, Difficulty, nearest_filled_slot,
 };
@@ -444,6 +445,7 @@ impl SelectCourseLabels {
 
 struct InitData {
     all_entries: Vec<MusicWheelEntry>,
+    course_group_by_path: HashMap<PathBuf, Arc<str>>,
     course_meta_by_path: HashMap<PathBuf, Arc<CourseMeta>>,
     course_text_color_overrides: HashMap<usize, [f32; 4]>,
 }
@@ -506,7 +508,13 @@ pub struct State {
     labels: SelectCourseLabels,
     wheel_content_generation: u64,
 
+    /// Every course, each group led by its header when there is more than
+    /// one group. `entries` is the part of this the wheel shows.
     all_entries: Vec<MusicWheelEntry>,
+    /// The group of each course, for opening the group a course sits in.
+    course_group_by_path: HashMap<PathBuf, Arc<str>>,
+    /// The one group whose courses are on the wheel, as on Select Music.
+    expanded_group: Option<Arc<str>>,
     course_meta_by_path: HashMap<PathBuf, Arc<CourseMeta>>,
     course_text_color_overrides: HashMap<usize, [f32; 4]>,
     catalog: Arc<PreparedCourseCatalog>,
@@ -529,8 +537,13 @@ pub struct State {
     three_key_focus: ThreeKeyFocus,
 }
 
+/// A course's group is the folder it sits in. The game's own per-pack random
+/// courses each sit in a folder of their own, so they share one group.
 #[inline(always)]
 fn course_group_name(path: &Path) -> String {
+    if is_autogen_course_path(path) {
+        return tr("SelectCourse", "RandomLabel").to_string();
+    }
     path.parent()
         .and_then(Path::file_name)
         .and_then(|n| n.to_str())
@@ -577,11 +590,66 @@ fn make_course_song(meta: &CourseMeta) -> SongData {
     )
 }
 
+/// Lays the courses out for the wheel: groups by name with the generated
+/// group last, each led by a header and holding its courses by title.
+fn grouped_wheel_entries(
+    metas: Vec<Arc<CourseMeta>>,
+) -> (
+    Vec<MusicWheelEntry>,
+    HashMap<PathBuf, Arc<str>>,
+    HashMap<usize, [f32; 4]>,
+) {
+    let course_count = metas.len();
+    // Keyed by whether the group is the generated one, so that group sorts last.
+    let mut grouped: HashMap<(bool, String), Vec<Arc<CourseMeta>>> = HashMap::new();
+    for meta in metas {
+        grouped
+            .entry((is_autogen_course_path(&meta.path), course_group_name(&meta.path)))
+            .or_default()
+            .push(meta);
+    }
+    let mut groups: Vec<((bool, String), Vec<Arc<CourseMeta>>)> = grouped.into_iter().collect();
+    groups.sort_by_cached_key(|((generated, name), _)| (*generated, name.to_ascii_lowercase()));
+    // One group needs no header: the wheel is then the plain list of courses.
+    let show_headers = groups.len() > 1;
+
+    let mut all_entries = Vec::with_capacity(course_count + groups.len());
+    let mut course_group_by_path = HashMap::with_capacity(course_count);
+    let mut course_text_color_overrides = HashMap::with_capacity(course_count);
+    for (original_index, ((_, name), mut courses)) in groups.into_iter().enumerate() {
+        courses.sort_by_cached_key(|c| c.name.to_ascii_lowercase());
+        let name: Arc<str> = Arc::from(name);
+        if show_headers {
+            all_entries.push(MusicWheelEntry::PackHeader {
+                name: name.clone(),
+                original_index,
+                banner_path: None,
+                song_count: courses.len(),
+                pack_key: Some(name.clone()),
+                parent_series: None,
+            });
+        }
+        for meta in courses {
+            let song_stub = Arc::new(make_course_song(&meta));
+            if meta.has_random_entries {
+                course_text_color_overrides.insert(
+                    Arc::as_ptr(&song_stub) as usize,
+                    COURSE_WHEEL_RANDOM_TEXT_COLOR,
+                );
+            }
+            course_group_by_path.insert(meta.path.clone(), name.clone());
+            all_entries.push(MusicWheelEntry::Song(song_stub));
+        }
+    }
+
+    (all_entries, course_group_by_path, course_text_color_overrides)
+}
+
 fn build_init_data(
     catalog: &PreparedCourseCatalog,
     translated_titles: bool,
 ) -> InitData {
-    let mut grouped: HashMap<String, Vec<Arc<CourseMeta>>> = HashMap::new();
+    let mut metas = Vec::with_capacity(catalog.courses().len());
     let mut course_meta_by_path = HashMap::with_capacity(catalog.courses().len());
     for prepared in catalog.courses() {
         let ratings: Vec<_> = prepared.ratings().iter().zip(COURSE_RATING_ORDER).map(|(rating, difficulty)| {
@@ -632,28 +700,16 @@ fn build_init_data(
             has_random_entries: prepared.has_random_entries(),
             has_most_played_entries: prepared.has_most_played_entries(),
         });
-        grouped.entry(course_group_name(&meta.path)).or_default().push(meta.clone());
+        metas.push(meta.clone());
         course_meta_by_path.insert(meta.path.clone(), meta);
     }
 
-    let mut all_courses: Vec<Arc<CourseMeta>> = grouped.into_values().flatten().collect();
-    all_courses.sort_by_cached_key(|c| c.name.to_ascii_lowercase());
-
-    let mut all_entries = Vec::with_capacity(all_courses.len());
-    let mut course_text_color_overrides = HashMap::with_capacity(all_courses.len());
-    for meta in all_courses {
-        let song_stub = Arc::new(make_course_song(&meta));
-        if meta.has_random_entries {
-            course_text_color_overrides.insert(
-                Arc::as_ptr(&song_stub) as usize,
-                COURSE_WHEEL_RANDOM_TEXT_COLOR,
-            );
-        }
-        all_entries.push(MusicWheelEntry::Song(song_stub));
-    }
+    let (all_entries, course_group_by_path, course_text_color_overrides) =
+        grouped_wheel_entries(metas);
 
     InitData {
         all_entries,
+        course_group_by_path,
         course_meta_by_path,
         course_text_color_overrides,
     }
@@ -665,25 +721,50 @@ fn rebuild_displayed_entries(state: &mut State) {
         Some(MusicWheelEntry::Song(song)) => Some(song.simfile_path.clone()),
         _ => None,
     };
+    let selected_group = match state.entries.get(state.selected_index) {
+        Some(MusicWheelEntry::PackHeader { name, .. }) => Some(name.clone()),
+        _ => None,
+    };
     state.entries.clear();
     state.entries.reserve(state.all_entries.len());
+    // The header now on the wheel, and how many of its courses the policy
+    // lets through. Courses reach the wheel only while their group is open.
+    let mut open_header: Option<(usize, usize)> = None;
+    let mut header_is_expanded = false;
     for entry in &state.all_entries {
-        let include = match entry {
-            MusicWheelEntry::Song(song) => state
-                .course_meta_by_path
-                .get(&song.simfile_path)
-                .is_none_or(|meta| {
-                    (state.context.policy.show_random_courses || !meta.has_random_entries)
-                        && (state.context.policy.show_most_played_courses
-                            || !meta.has_most_played_entries)
-                }),
-            MusicWheelEntry::PackHeader { .. } => true,
-            MusicWheelEntry::Random(_) => false,
-        };
-        if include {
-            state.entries.push(entry.clone());
+        match entry {
+            MusicWheelEntry::PackHeader { name, .. } => {
+                close_course_group(&mut state.entries, open_header.take());
+                header_is_expanded = state.expanded_group.as_deref() == Some(name.as_ref());
+                open_header = Some((state.entries.len(), 0));
+                state.entries.push(entry.clone());
+            }
+            MusicWheelEntry::Song(song) => {
+                let allowed = state
+                    .course_meta_by_path
+                    .get(&song.simfile_path)
+                    .is_none_or(|meta| {
+                        (state.context.policy.show_random_courses || !meta.has_random_entries)
+                            && (state.context.policy.show_most_played_courses
+                                || !meta.has_most_played_entries)
+                    });
+                if !allowed {
+                    continue;
+                }
+                match open_header.as_mut() {
+                    Some((_, count)) => {
+                        *count += 1;
+                        if header_is_expanded {
+                            state.entries.push(entry.clone());
+                        }
+                    }
+                    None => state.entries.push(entry.clone()),
+                }
+            }
+            MusicWheelEntry::Random(_) => {}
         }
     }
+    close_course_group(&mut state.entries, open_header);
     if state.entries.is_empty() {
         state.selected_index = 0;
         state.prev_selected_index = 0;
@@ -704,6 +785,12 @@ fn rebuild_displayed_entries(state: &mut State) {
         )
     {
         state.selected_index = index;
+    } else if let Some(group) = selected_group
+        && let Some(index) = state.entries.iter().position(
+            |entry| matches!(entry, MusicWheelEntry::PackHeader { name, .. } if *name == group),
+        )
+    {
+        state.selected_index = index;
     }
     state.selected_index = state
         .selected_index
@@ -718,6 +805,33 @@ fn rebuild_displayed_entries(state: &mut State) {
     state.last_rating_nav_dir_p2 = None;
     state.last_rating_nav_time_p2 = None;
     sync_course_selection(state);
+}
+
+/// Settles a group header once its courses have been walked: a group with no
+/// course the policy allows leaves the wheel, the rest show how many it has.
+fn close_course_group(entries: &mut Vec<MusicWheelEntry>, header: Option<(usize, usize)>) {
+    let Some((index, count)) = header else {
+        return;
+    };
+    if count == 0 {
+        // Nothing of an empty group was added after its header.
+        entries.truncate(index);
+    } else if let Some(MusicWheelEntry::PackHeader { song_count, .. }) = entries.get_mut(index) {
+        *song_count = count;
+    }
+}
+
+/// Opens or closes the group whose header is selected. Returns whether a
+/// header was selected at all.
+fn toggle_selected_course_group(state: &mut State) -> bool {
+    let Some(MusicWheelEntry::PackHeader { name, .. }) = state.entries.get(state.selected_index)
+    else {
+        return false;
+    };
+    let name = name.clone();
+    state.expanded_group = (state.expanded_group.as_ref() != Some(&name)).then_some(name);
+    rebuild_displayed_entries(state);
+    true
 }
 
 fn selected_course_meta(state: &State) -> Option<&CourseMeta> {
@@ -775,6 +889,16 @@ pub fn restore_selection_for_course(
     course_path: &Path,
     course_difficulty_name: Option<&str>,
 ) -> bool {
+    if let Some(group) = state.course_group_by_path.get(course_path)
+        && state.expanded_group.as_ref() != Some(group)
+        && state
+            .all_entries
+            .iter()
+            .any(|entry| matches!(entry, MusicWheelEntry::PackHeader { .. }))
+    {
+        state.expanded_group = Some(group.clone());
+        rebuild_displayed_entries(state);
+    }
     let Some(index) = state.entries.iter().position(
         |entry| matches!(entry, MusicWheelEntry::Song(song) if song.simfile_path == course_path),
     ) else {
@@ -1001,6 +1125,8 @@ pub fn init_prepared(catalog: PreparedCourseCatalog, init_view: SelectCoursePres
         labels: SelectCourseLabels::load(),
         wheel_content_generation: 0,
         all_entries: init.all_entries,
+        course_group_by_path: init.course_group_by_path,
+        expanded_group: None,
         course_meta_by_path: init.course_meta_by_path,
         course_text_color_overrides: init.course_text_color_overrides,
         catalog: Arc::new(catalog),
@@ -1269,6 +1395,9 @@ pub fn handle_confirm(state: &mut State) -> ThemeEffect {
     state.menu_lr_undo = 0;
     state.three_key_focus = ThreeKeyFocus::Wheel;
 
+    if toggle_selected_course_group(state) {
+        return sfx("assets/sounds/expand.ogg");
+    }
     let Some(selection) = selected_course_choice(state).and_then(|choice| state.catalog.confirm(choice))
     else {
         return ThemeEffect::None;
@@ -2379,7 +2508,7 @@ pub fn push_actors(
             song_select_bg_paths: &[],
             song_select_bg_texture_keys: &[],
             expanded_series_name: None,
-            expanded_pack_name: None,
+            expanded_pack_name: state.expanded_group.as_deref(),
             new_pack_names: None,
             default_sync_offset: deadsync_config::theme::DefaultSyncOffset::Null,
             runtime: &state.music_wheel,
@@ -3005,5 +3134,153 @@ mod presentation_tests {
         assert!(state.music_wheel.translated_titles);
         assert_eq!(state.score_view.player_initials, "AAA");
         assert_eq!(state.score_view.player_score_percent, Some(0.95));
+    }
+}
+
+#[cfg(test)]
+mod group_header_tests {
+    use super::*;
+
+    fn meta(path: &str, name: &str, most_played: bool) -> Arc<CourseMeta> {
+        Arc::new(CourseMeta {
+            path: PathBuf::from(path),
+            score_hash: String::new(),
+            name: name.to_owned(),
+            scripter: String::new(),
+            description: Arc::from(""),
+            banner_path: None,
+            ratings: Vec::new(),
+            default_rating_index: 0,
+            min_bpm: None,
+            max_bpm: None,
+            total_length_seconds: 0,
+            has_random_entries: false,
+            has_most_played_entries: most_played,
+        })
+    }
+
+    fn grouped_state(metas: Vec<Arc<CourseMeta>>) -> State {
+        let mut state = init(SelectCourseInitView::default());
+        state.course_meta_by_path = metas
+            .iter()
+            .map(|meta| (meta.path.clone(), meta.clone()))
+            .collect();
+        let (entries, groups, colors) = grouped_wheel_entries(metas);
+        state.all_entries = entries;
+        state.course_group_by_path = groups;
+        state.course_text_color_overrides = colors;
+        state.expanded_group = None;
+        rebuild_displayed_entries(&mut state);
+        state
+    }
+
+    fn library() -> Vec<Arc<CourseMeta>> {
+        vec![
+            meta("courses/Survival/c.crs", "Driven", false),
+            meta("courses/Marathon/b.crs", "Rock Out", false),
+            meta("courses/Marathon/a.crs", "Getting Started", false),
+            meta("courses/Default/best.crs", "Most Played 01-04", true),
+            meta(
+                "cache/Pack One/__deadsync_autogen_nonstop_random.crs",
+                "Pack One Random",
+                false,
+            ),
+            meta(
+                "cache/Pack Two/__deadsync_autogen_nonstop_random.crs",
+                "Pack Two Random",
+                false,
+            ),
+        ]
+    }
+
+    /// What the wheel shows: "[Group n]" for a header, the title for a course.
+    fn wheel(state: &State) -> Vec<String> {
+        state
+            .entries
+            .iter()
+            .map(|entry| match entry {
+                MusicWheelEntry::PackHeader {
+                    name, song_count, ..
+                } => format!("[{name} {song_count}]"),
+                MusicWheelEntry::Song(song) => song.title.clone(),
+                MusicWheelEntry::Random(_) => "?".to_owned(),
+            })
+            .collect()
+    }
+
+    fn select(state: &mut State, label: &str) {
+        state.selected_index = wheel(state)
+            .iter()
+            .position(|shown| shown == label)
+            .unwrap_or_else(|| panic!("{label} is not on the wheel"));
+    }
+
+    #[test]
+    fn groups_start_closed_with_the_generated_courses_in_one_group_last() {
+        let state = grouped_state(library());
+        let random = tr("SelectCourse", "RandomLabel");
+        assert_eq!(
+            wheel(&state),
+            [
+                "[Default 1]".to_owned(),
+                "[Marathon 2]".to_owned(),
+                "[Survival 1]".to_owned(),
+                format!("[{random} 2]"),
+            ]
+        );
+    }
+
+    #[test]
+    fn start_on_a_header_opens_that_group_and_closes_the_other() {
+        let mut state = grouped_state(library());
+        select(&mut state, "[Marathon 2]");
+        let _ = handle_confirm(&mut state);
+        assert_eq!(
+            wheel(&state)[..4],
+            ["[Default 1]", "[Marathon 2]", "Getting Started", "Rock Out"]
+        );
+        assert_eq!(wheel(&state)[state.selected_index], "[Marathon 2]");
+
+        select(&mut state, "[Survival 1]");
+        let _ = handle_confirm(&mut state);
+        assert_eq!(
+            wheel(&state)[..4],
+            ["[Default 1]", "[Marathon 2]", "[Survival 1]", "Driven"]
+        );
+
+        // Start on the open header closes it again.
+        let _ = handle_confirm(&mut state);
+        assert_eq!(wheel(&state).len(), 4);
+        assert_eq!(wheel(&state)[state.selected_index], "[Survival 1]");
+    }
+
+    #[test]
+    fn restoring_a_course_opens_its_group() {
+        let mut state = grouped_state(library());
+        assert!(restore_selection_for_course(
+            &mut state,
+            Path::new("courses/Marathon/b.crs"),
+            None
+        ));
+        assert_eq!(wheel(&state)[state.selected_index], "Rock Out");
+        assert_eq!(state.expanded_group.as_deref(), Some("Marathon"));
+    }
+
+    #[test]
+    fn a_group_with_no_allowed_course_leaves_the_wheel() {
+        let mut state = grouped_state(library());
+        state.context.policy.show_most_played_courses = false;
+        rebuild_displayed_entries(&mut state);
+        assert!(!wheel(&state).iter().any(|shown| shown.starts_with("[Default")));
+        assert_eq!(wheel(&state).len(), 3);
+    }
+
+    #[test]
+    fn a_single_group_stays_a_plain_list() {
+        let state = grouped_state(vec![
+            meta("courses/Marathon/b.crs", "Rock Out", false),
+            meta("courses/Marathon/a.crs", "Getting Started", false),
+        ]);
+        assert_eq!(wheel(&state), ["Getting Started", "Rock Out"]);
     }
 }
