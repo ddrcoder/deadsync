@@ -2412,6 +2412,7 @@ pub const fn default_fail_type_choice_index(fail_type: DefaultFailType) -> usize
     match fail_type {
         DefaultFailType::Immediate => 0,
         DefaultFailType::ImmediateContinue => 1,
+        DefaultFailType::Off => 2,
     }
 }
 
@@ -2419,6 +2420,7 @@ pub const fn default_fail_type_choice_index(fail_type: DefaultFailType) -> usize
 pub const fn default_fail_type_from_choice(idx: usize) -> DefaultFailType {
     match idx {
         0 => DefaultFailType::Immediate,
+        2 => DefaultFailType::Off,
         _ => DefaultFailType::ImmediateContinue,
     }
 }
@@ -4511,6 +4513,10 @@ mod tests {
             default_fail_type_from_choice(99),
             DefaultFailType::ImmediateContinue
         );
+        assert_eq!(default_fail_type_choice_index(DefaultFailType::Off), 2);
+        assert_eq!(default_fail_type_from_choice(2), DefaultFailType::Off);
+        assert_eq!("off".parse(), Ok(DefaultFailType::Off));
+        assert_eq!(DefaultFailType::Off.as_str(), "Off");
 
         assert_eq!(sync_graph_mode_choice_index(SyncGraphMode::Frequency), 0);
         assert_eq!(sync_graph_mode_from_choice(1), SyncGraphMode::BeatIndex);

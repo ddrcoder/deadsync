@@ -3785,6 +3785,8 @@ pub struct ArrowCloudAutosubmitSessionInput {
     pub enabled: bool,
     pub player_count: usize,
     pub autoplay_used: bool,
+    /// The machine cannot fail a stage, so a finished stage proves no pass.
+    pub fail_off: bool,
     pub is_course_stage: bool,
     pub autosubmit_course_scores_individually: bool,
 }
@@ -3799,6 +3801,11 @@ pub const fn arrowcloud_autosubmit_session_decision(
     if input.autoplay_used {
         return ArrowCloudAutosubmitSessionDecision::Skip {
             log: Some(ArrowCloudAutosubmitLog::debug("autoplay/replay was used")),
+        };
+    }
+    if input.fail_off {
+        return ArrowCloudAutosubmitSessionDecision::Skip {
+            log: Some(ArrowCloudAutosubmitLog::warn("Default Fail Type is Off")),
         };
     }
     if input.is_course_stage && !input.autosubmit_course_scores_individually {
@@ -10798,6 +10805,7 @@ mod tests {
                 enabled: false,
                 player_count: 1,
                 autoplay_used: false,
+                fail_off: false,
                 is_course_stage: false,
                 autosubmit_course_scores_individually: false,
             }),
@@ -10808,6 +10816,7 @@ mod tests {
                 enabled: true,
                 player_count: 1,
                 autoplay_used: true,
+                fail_off: false,
                 is_course_stage: false,
                 autosubmit_course_scores_individually: false,
             }),
@@ -10820,6 +10829,20 @@ mod tests {
                 enabled: true,
                 player_count: 1,
                 autoplay_used: false,
+                fail_off: true,
+                is_course_stage: false,
+                autosubmit_course_scores_individually: false,
+            }),
+            ArrowCloudAutosubmitSessionDecision::Skip {
+                log: Some(ArrowCloudAutosubmitLog::warn("Default Fail Type is Off"))
+            }
+        );
+        assert_eq!(
+            arrowcloud_autosubmit_session_decision(ArrowCloudAutosubmitSessionInput {
+                enabled: true,
+                player_count: 1,
+                autoplay_used: false,
+                fail_off: false,
                 is_course_stage: true,
                 autosubmit_course_scores_individually: false,
             }),

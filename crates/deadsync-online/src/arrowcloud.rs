@@ -358,6 +358,7 @@ pub struct ArrowCloudGameplaySubmitInput {
     pub enabled: bool,
     pub player_count: usize,
     pub autoplay_used: bool,
+    pub fail_off: bool,
     pub is_course_stage: bool,
     pub autosubmit_course_scores_individually: bool,
     pub submit_fails_enabled: bool,
@@ -420,6 +421,7 @@ pub fn submit_gameplay_players(
         enabled: input.enabled,
         player_count: input.player_count,
         autoplay_used: input.autoplay_used,
+        fail_off: input.fail_off,
         is_course_stage: input.is_course_stage,
         autosubmit_course_scores_individually: input.autosubmit_course_scores_individually,
     }) {
@@ -2735,6 +2737,10 @@ where
             enabled: cfg.enable_arrowcloud,
             player_count: gs.num_players(),
             autoplay_used: gs.autoplay_used(),
+            fail_off: matches!(
+                cfg.default_fail_type,
+                deadsync_config::theme::DefaultFailType::Off
+            ),
             is_course_stage: gs.course_display_is_course_stage(),
             autosubmit_course_scores_individually: cfg.autosubmit_course_scores_individually,
             submit_fails_enabled: cfg.submit_arrowcloud_fails,
@@ -4268,6 +4274,7 @@ mod tests {
                 enabled: false,
                 player_count: 1,
                 autoplay_used: false,
+                fail_off: false,
                 is_course_stage: false,
                 autosubmit_course_scores_individually: false,
                 submit_fails_enabled: true,

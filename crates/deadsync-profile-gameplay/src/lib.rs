@@ -237,6 +237,7 @@ pub const fn gameplay_fail_type_from_config(
         deadsync_config::theme::DefaultFailType::ImmediateContinue => {
             deadsync_gameplay::GameplayFailType::ImmediateContinue
         }
+        deadsync_config::theme::DefaultFailType::Off => deadsync_gameplay::GameplayFailType::Off,
     }
 }
 
