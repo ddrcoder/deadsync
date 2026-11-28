@@ -174,6 +174,8 @@ impl FromStr for SelectMusicDefaultSort {
 pub enum DefaultFailType {
     Immediate,
     ImmediateContinue,
+    /// Life reaching zero never fails the stage. Scores are not submitted.
+    Off,
 }
 
 impl DefaultFailType {
@@ -182,6 +184,7 @@ impl DefaultFailType {
         match self {
             Self::Immediate => "Immediate",
             Self::ImmediateContinue => "ImmediateContinue",
+            Self::Off => "Off",
         }
     }
 }
@@ -197,6 +200,8 @@ impl FromStr for DefaultFailType {
             || s.eq_ignore_ascii_case("immediate_continue")
         {
             Ok(Self::ImmediateContinue)
+        } else if s.eq_ignore_ascii_case("off") {
+            Ok(Self::Off)
         } else {
             Err(())
         }
