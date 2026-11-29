@@ -87,6 +87,7 @@ pub enum Action {
     SongSearch,
     SwitchProfile,
     ReloadSongsCourses,
+    PreviousResults,
     ShowLobbies,
     ViewDownloads,
     SrpgShop,
@@ -315,6 +316,11 @@ pub const ITEM_RELOAD_SONGS_COURSES: Item = Item {
     top_label: TextContent::Static("Take a Breather~"),
     bottom_label: TextContent::Static("Load New Songs"),
     action: Action::ReloadSongsCourses,
+};
+pub const ITEM_PREVIOUS_RESULTS: Item = Item {
+    top_label: TextContent::Static("One More Look"),
+    bottom_label: TextContent::Static("Previous Results"),
+    action: Action::PreviousResults,
 };
 pub const ITEM_SHOW_LOBBIES: Item = Item {
     top_label: TextContent::Static("Friends Online?"),
