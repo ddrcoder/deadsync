@@ -413,6 +413,38 @@ fn play_route(app: &mut App, event_loop: &ActiveEventLoop, theme: ThemeFlag) {
     }
     settle(app, event_loop, CurrentScreen::SelectMusic);
     assert!(app.state.screens.evaluation_departure.is_none());
+
+    // Song select can look back at the result that was just dismissed. Nothing
+    // is played, so nothing is recorded, and Start returns to the wheel.
+    app.handle_navigation_action(CurrentScreen::Evaluation);
+    settle(app, event_loop, CurrentScreen::Evaluation);
+    assert!(app.state.screens.result_history.reviewing);
+    assert_eq!(app.state.screens.course_evaluation.pages.len(), 1);
+    assert_eq!(app.state.session.played_stages.len(), 1);
+    assert!(app.state.screens.evaluation_stage.is_some());
+    let (actors, _, _) = app.get_current_actors(0.0, app.frame_policy);
+    assert!(actor_tree_has_text(
+        &actors,
+        if native_stage { numeric_score.as_str() } else { SONG_TITLE }
+    ));
+    // Select with Left pages to an older result; with one kept it stays put.
+    let now = Instant::now();
+    for (action, pressed) in [
+        (VirtualAction::p2_select, true),
+        (VirtualAction::p2_menu_left, true),
+        (VirtualAction::p2_menu_left, false),
+        (VirtualAction::p2_select, false),
+    ] {
+        let event = InputEvent::new(action, 0, pressed, InputSource::Keyboard, now, 0, now, now);
+        app.route_input_event(event_loop, event).unwrap();
+    }
+    assert_eq!(app.state.screens.current_screen, CurrentScreen::Evaluation);
+    press(app, event_loop, VirtualAction::p2_start);
+    settle(app, event_loop, CurrentScreen::SelectMusic);
+    assert!(!app.state.screens.result_history.reviewing);
+    assert!(app.state.screens.course_evaluation.pages.is_empty());
+    assert_eq!(app.state.session.played_stages.len(), 1);
+
     if native_stage {
         app.handle_navigation_action(CurrentScreen::Menu);
         settle(app, event_loop, CurrentScreen::EvaluationSummary);
