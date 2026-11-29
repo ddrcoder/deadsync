@@ -5529,11 +5529,12 @@ fn build_select_music_menu(state: &State) -> select_music_menu::MenuLists {
     let p2_joined = state.session.side_joined(profile_data::PlayerSide::P2);
     let single_player_joined = p1_joined ^ p2_joined;
 
-    let mut standalone = Vec::with_capacity(8);
+    let mut standalone = Vec::with_capacity(9);
     standalone.push(select_music_menu::ITEM_GO_BACK);
     if state.policy.profile_switch {
         standalone.push(select_music_menu::ITEM_SWITCH_PROFILE);
     }
+    standalone.push(select_music_menu::ITEM_PREVIOUS_RESULTS);
     standalone.push(select_music_menu::ITEM_SONG_SEARCH);
     if has_song_selected {
         standalone.push(select_music_menu::ITEM_PRACTICE_MODE);
@@ -5588,7 +5589,6 @@ fn build_select_music_menu(state: &State) -> select_music_menu::MenuLists {
         advanced.push(select_music_menu::ITEM_CONFIGURE_PADS);
     }
     advanced.push(select_music_menu::ITEM_RELOAD_SONGS_COURSES);
-    advanced.push(select_music_menu::ITEM_PREVIOUS_RESULTS);
     advanced.push(select_music_menu::ITEM_SHOW_LOBBIES);
     if downloads_enabled {
         advanced.push(select_music_menu::ITEM_VIEW_DOWNLOADS);
