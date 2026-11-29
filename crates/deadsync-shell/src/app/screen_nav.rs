@@ -183,6 +183,10 @@ impl App {
         if prev == CurrentScreen::Evaluation && target != prev {
             self.state.screens.evaluation_departure = None;
             self.state.screens.stage_presentation.leave_evaluation();
+            if self.state.screens.result_history.reviewing {
+                self.state.screens.result_history.end_review();
+                self.state.screens.course_evaluation.clear_pages();
+            }
         }
         if (prev == CurrentScreen::SelectMusic || prev == CurrentScreen::SelectCourse)
             && target != prev
@@ -316,6 +320,13 @@ impl App {
         {
             return;
         }
+        if screens.result_history.reviewing {
+            // Looking back at a result: return to the wheel it was opened from.
+            self.handle_navigation_action(CurrentScreen::SelectMusic);
+            self.ui_sfx
+                .play_cue(&mut self.audio, deadsync_theme::UiCue::Confirm);
+            return;
+        }
         let view = ActiveTheme::evaluation_capture_view(&screens.evaluation_state);
         let departure = if view.overview && screens.evaluation_overview.is_some() {
             screens.stage_presentation.evaluation_departure()
@@ -368,6 +379,13 @@ impl App {
 
     fn handle_navigation_action_inner(&mut self, target: CurrentScreen, allow_offset_prompt: bool) {
         let from = self.state.screens.current_screen;
+        // Song select asks for Evaluation to look back at earlier results.
+        if target == CurrentScreen::Evaluation
+            && from == CurrentScreen::SelectMusic
+            && !self.begin_result_review()
+        {
+            return;
+        }
         let cfg = config::runtime::get();
         self.lights.clear_button_pressed();
         let policy = crate::screen_flow::navigation_policy(&cfg)

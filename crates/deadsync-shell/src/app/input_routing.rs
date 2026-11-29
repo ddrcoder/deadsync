@@ -147,6 +147,54 @@ impl App {
         }
     }
 
+    /// While looking back at results, Select with Left or Right pages through
+    /// them, as it steps difficulty on the wheel: Left is older, Right is
+    /// newer. Select alone still takes a screenshot, on release, so the press
+    /// can first be told apart from the start of a chord.
+    fn route_result_review_input(&mut self, ev: &InputEvent) -> bool {
+        use logical_input::VirtualAction as Action;
+        let history = &mut self.state.screens.result_history;
+        if !history.reviewing {
+            return false;
+        }
+        let (side, index) = match ev.action {
+            Action::p1_select
+            | Action::p1_left
+            | Action::p1_menu_left
+            | Action::p1_right
+            | Action::p1_menu_right => (deadsync_profile::PlayerSide::P1, 0),
+            Action::p2_select
+            | Action::p2_left
+            | Action::p2_menu_left
+            | Action::p2_right
+            | Action::p2_menu_right => (deadsync_profile::PlayerSide::P2, 1),
+            _ => return false,
+        };
+        if matches!(ev.action, Action::p1_select | Action::p2_select) {
+            if ev.pressed {
+                history.select_held[index] = true;
+                history.select_chorded[index] = false;
+            } else if std::mem::take(&mut history.select_held[index])
+                && !history.select_chorded[index]
+            {
+                self.state.shell.screenshot.request(Some(side));
+            }
+            return true;
+        }
+        if !history.select_held[index] {
+            return false;
+        }
+        if ev.pressed {
+            history.select_chorded[index] = true;
+            let older = matches!(
+                ev.action,
+                Action::p1_left | Action::p1_menu_left | Action::p2_left | Action::p2_menu_left
+            );
+            self.step_course_eval_page(if older { 1 } else { -1 });
+        }
+        true
+    }
+
     pub(super) fn route_input_event(
         &mut self,
         event_loop: &ActiveEventLoop,
@@ -282,6 +330,9 @@ impl App {
             if current_screen != CurrentScreen::SelectMusic {
                 ev = menu_ev;
             }
+        }
+        if current_screen == CurrentScreen::Evaluation && self.route_result_review_input(&ev) {
+            return Ok(());
         }
         let evaluation_test_input_active = current_screen == CurrentScreen::Evaluation
             && ActiveTheme::evaluation_test_input_pane_active(

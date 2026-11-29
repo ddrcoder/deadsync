@@ -5588,6 +5588,7 @@ fn build_select_music_menu(state: &State) -> select_music_menu::MenuLists {
         advanced.push(select_music_menu::ITEM_CONFIGURE_PADS);
     }
     advanced.push(select_music_menu::ITEM_RELOAD_SONGS_COURSES);
+    advanced.push(select_music_menu::ITEM_PREVIOUS_RESULTS);
     advanced.push(select_music_menu::ITEM_SHOW_LOBBIES);
     if downloads_enabled {
         advanced.push(select_music_menu::ITEM_VIEW_DOWNLOADS);
@@ -10094,6 +10095,11 @@ fn dispatch_menu_action(
         select_music_menu::Action::ReloadSongsCourses => {
             hide_select_music_menu(state);
             start_reload_songs_and_courses(state)
+        }
+        select_music_menu::Action::PreviousResults => {
+            hide_select_music_menu(state);
+            // The shell holds the results; it ignores this when there are none.
+            ThemeEffect::Navigate(Screen::Evaluation)
         }
         select_music_menu::Action::ShowLobbies => {
             hide_select_music_menu(state);

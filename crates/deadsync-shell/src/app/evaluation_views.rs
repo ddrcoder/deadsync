@@ -87,6 +87,53 @@ impl CourseEvaluationPages {
     }
 }
 
+/// How many result screens a session keeps for looking back at.
+const RESULT_HISTORY_LIMIT: usize = 16;
+
+/// The result screens shown this session, oldest first, so players can return
+/// to one from song select after it has been dismissed.
+#[derive(Default)]
+pub(super) struct ResultHistory {
+    pages: Vec<CourseEvaluationPage>,
+    /// Evaluation is showing a kept result, not the stage just played.
+    pub(super) reviewing: bool,
+    /// Per player while looking back: Select is down, and whether it has
+    /// been used with Left or Right since it went down.
+    pub(super) select_held: [bool; 2],
+    pub(super) select_chorded: [bool; 2],
+}
+
+impl ResultHistory {
+    pub(super) fn push(&mut self, page: CourseEvaluationPage) {
+        if self.pages.len() == RESULT_HISTORY_LIMIT {
+            self.pages.remove(0);
+        }
+        self.pages.push(page);
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.pages.clear();
+        self.end_review();
+    }
+
+    pub(super) fn begin_review(&mut self) {
+        self.reviewing = true;
+        self.select_held = [false; 2];
+        self.select_chorded = [false; 2];
+    }
+
+    pub(super) fn end_review(&mut self) {
+        self.reviewing = false;
+        self.select_held = [false; 2];
+        self.select_chorded = [false; 2];
+    }
+
+    /// The kept results, most recent first.
+    pub(super) fn newest_first(&self) -> Vec<CourseEvaluationPage> {
+        self.pages.iter().rev().cloned().collect()
+    }
+}
+
 /// Config-generation policy for Evaluation's retained runtime views.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct EvaluationFramePolicy {

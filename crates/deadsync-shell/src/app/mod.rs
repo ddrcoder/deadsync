@@ -688,6 +688,7 @@ pub struct ScreensState {
     evaluation_stage: Option<EvaluationStage>,
     evaluation_capture: EvaluationCapture,
     course_evaluation: evaluation_views::CourseEvaluationPages,
+    result_history: evaluation_views::ResultHistory,
     evaluation_summary_state: evaluation_summary::State,
     initials_state: initials::State,
     gameover_state: gameover::State,
@@ -1407,6 +1408,7 @@ impl ScreensState {
             evaluation_stage: None,
             evaluation_capture: EvaluationCapture::default(),
             course_evaluation: Default::default(),
+            result_history: Default::default(),
             evaluation_summary_state,
             initials_state,
             gameover_state,
@@ -7513,6 +7515,38 @@ impl App {
         )
     }
 
+    /// Puts the most recent kept result on Evaluation, with the older ones
+    /// behind it as pages. Returns false when nothing has been played yet.
+    pub(super) fn begin_result_review(&mut self) -> bool {
+        let pages = self.state.screens.result_history.newest_first();
+        let Some(CourseEvaluationPage { view: mut page, overview, stage, capture }) =
+            pages.first().cloned()
+        else {
+            return false;
+        };
+        let session_elapsed = self.state.session.session_start_time.map_or(0.0, |start| {
+            Instant::now().duration_since(start).as_secs_f32()
+        });
+        let gameplay_elapsed =
+            stage_stats::total_stage_duration_seconds(&self.state.session.played_stages);
+        ActiveTheme::sync_evaluation_elapsed(&mut page, session_elapsed, gameplay_elapsed);
+        self.state.screens.evaluation_state = page;
+        self.state.screens.evaluation_overview = overview;
+        self.state.screens.evaluation_stage = stage;
+        self.state.screens.evaluation_capture = capture;
+        self.state.screens.evaluation_origin = EvaluationOrigin::Song;
+        self.state.screens.evaluation_departure = None;
+        self.prepare_current_evaluation_banner();
+        info!("Showing {} previous result screen(s).", pages.len());
+        self.state.screens.course_evaluation.replace_pages(pages);
+        self.state.screens.result_history.begin_review();
+        self.evaluation_policy =
+            evaluation_views::EvaluationFramePolicy::from_config(&config::runtime::get());
+        self.mark_evaluation_runtime_dirty();
+        self.sync_evaluation_runtime_view(self.evaluation_policy, Instant::now());
+        true
+    }
+
     fn step_course_eval_page(&mut self, delta: i32) {
         let Some(CourseEvaluationPage { view: mut page, overview, stage, capture }) =
             self.state.screens.course_evaluation.step(delta)
@@ -9131,6 +9165,12 @@ impl App {
                     self.evaluation_submission_retry_available(),
                     !self.state.screens.course_evaluation.pages.is_empty(),
                 );
+                // A kept result has no stage behind it to restart, practice
+                // or resubmit; only paging applies.
+                let shortcut = shortcut.filter(|shortcut| {
+                    !self.state.screens.result_history.reviewing
+                        || matches!(shortcut, EvaluationRawKeyShortcut::StepCourseEvalPage(_))
+                });
                 match shortcut {
                     Some(EvaluationRawKeyShortcut::GameplayRestart) => {
                         self.try_gameplay_restart(event_loop, "Ctrl+R");
@@ -9549,6 +9589,7 @@ impl App {
         if target == CurrentScreen::Menu {
             self.state.session.reset_for_menu(profile::combo_carry());
             self.state.screens.course_evaluation.reset();
+            self.state.screens.result_history.clear();
             self.state.screens.menu_state.reset();
         } else if target == CurrentScreen::Init {
             let active_color_index = self.state.screens.menu_state.color_index();
@@ -10586,7 +10627,9 @@ impl App {
             }
         }
 
-        if target == CurrentScreen::Evaluation {
+        // A kept result is already in place when Evaluation is entered to look
+        // back at it; nothing was played, so nothing is recorded or rebuilt.
+        if target == CurrentScreen::Evaluation && !self.state.screens.result_history.reviewing {
             let config = config::runtime::get();
             if let Some(gs) = self.state.screens.gameplay_state.as_mut() {
                 crate::gameplay_runtime::exit(gs, &mut self.state.screens.gameplay_telemetry);
@@ -10670,7 +10713,16 @@ impl App {
                         capture: self.state.screens.evaluation_capture,
                     });
             }
+            let shows_result = gameplay_results.is_some() || completed_course.is_some();
             self.finalize_entered_evaluation(&config, failed, completed_course);
+            if shows_result {
+                self.state.screens.result_history.push(CourseEvaluationPage {
+                    view: self.state.screens.evaluation_state.clone(),
+                    overview: self.state.screens.evaluation_overview.clone(),
+                    stage: self.state.screens.evaluation_stage.clone(),
+                    capture: self.state.screens.evaluation_capture,
+                });
+            }
             self.evaluation_policy = evaluation_views::EvaluationFramePolicy::from_config(&config);
             self.mark_evaluation_runtime_dirty();
             self.sync_evaluation_runtime_view(self.evaluation_policy, Instant::now());
