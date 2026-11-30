@@ -535,6 +535,11 @@ pub struct State {
     menu_lr_chord: screen_input::MenuLrChordTracker,
     menu_lr_undo: i8,
     three_key_focus: ThreeKeyFocus,
+    /// Per player: Select is down, for Select with Left or Right.
+    select_held: [bool; 2],
+    /// Seconds the shown song list has been up; its scroll starts from the
+    /// top whenever the course or its difficulty changes.
+    tracklist_elapsed: f32,
 }
 
 /// A course's group is the folder it sits in. The game's own per-pack random
@@ -588,6 +593,41 @@ fn make_course_song(meta: &CourseMeta) -> SongData {
         &meta.path, &meta.name, default_artist.as_deref().unwrap_or(&meta.scripter), meta.banner_path.as_deref(),
         meta.min_bpm, meta.max_bpm, meta.total_length_seconds,
     )
+}
+
+/// Drops each difficulty that plays exactly the charts of the default one. A
+/// course whose songs are all marked `nodifficult` declares a harder rating
+/// that changes nothing; offering it would be a choice between two same sets.
+fn hide_duplicate_ratings(ratings: &mut [Option<CourseRatingMeta>], default_index: usize) {
+    let charts = |rating: &CourseRatingMeta| -> Vec<(Arc<str>, String, Arc<str>)> {
+        rating
+            .entries
+            .iter()
+            .map(|entry| {
+                (
+                    entry.title.clone(),
+                    entry.difficulty.clone(),
+                    entry.meter_text.clone(),
+                )
+            })
+            .collect()
+    };
+    let Some(default_charts) = ratings
+        .get(default_index)
+        .and_then(Option::as_ref)
+        .map(charts)
+    else {
+        return;
+    };
+    for (index, slot) in ratings.iter_mut().enumerate() {
+        if index != default_index
+            && slot
+                .as_ref()
+                .is_some_and(|rating| charts(rating) == default_charts)
+        {
+            *slot = None;
+        }
+    }
 }
 
 /// Lays the courses out for the wheel: groups by name with the generated
@@ -683,6 +723,8 @@ fn build_init_data(
             })
         }).collect();
         let default_rating_index = prepared.default_rating_index();
+        let mut ratings = ratings;
+        hide_duplicate_ratings(&mut ratings, default_rating_index);
         let default_rating = ratings[default_rating_index]
             .as_ref().expect("every course retains at least one rating");
         let meta = Arc::new(CourseMeta {
@@ -881,6 +923,7 @@ fn sync_course_selection(state: &mut State) {
             .insert(meta.path.clone(), rating_index);
     }
     state.course_selection = CourseSelection { meta, rating_index };
+    state.tracklist_elapsed = 0.0;
     rebuild_course_summary(state);
 }
 
@@ -988,6 +1031,7 @@ fn set_selected_course_rating_index(state: &mut State, idx: usize) {
     let path = meta.path.clone();
     state.selected_rating_index_by_path.insert(path, selected);
     state.course_selection.rating_index = selected;
+    state.tracklist_elapsed = 0.0;
     rebuild_course_summary(state);
 }
 
@@ -1147,6 +1191,8 @@ pub fn init_prepared(catalog: PreparedCourseCatalog, init_view: SelectCoursePres
         menu_lr_chord: screen_input::MenuLrChordTracker::default(),
         menu_lr_undo: 0,
         three_key_focus: ThreeKeyFocus::Wheel,
+        select_held: [false; 2],
+        tracklist_elapsed: 0.0,
     };
     rebuild_displayed_entries(&mut state);
     restore_last_course(&mut state, &init_view);
@@ -1416,11 +1462,72 @@ pub fn handle_input(state: &mut State, ev: &InputEvent, effects: &mut Vec<ThemeE
     debug_assert!(effects.len() - start_len <= 2);
 }
 
+/// With dedicated menu buttons the pads' own arrows do not move the wheel.
+/// A double tap of Up or Down still changes difficulty, as on Select Music.
+fn handle_pad_arrow(state: &mut State, ev: &InputEvent) -> Option<ThemeEffect> {
+    if !state.context.policy.only_dedicated_menu_buttons || !ev.action.is_gameplay_arrow() {
+        return None;
+    }
+    if state.exit_prompt != ExitPromptState::None
+        || state.launch_prompt != StageLaunchPrompt::Hidden
+    {
+        return Some(ThemeEffect::None);
+    }
+    let (side, dir) = match ev.action {
+        VirtualAction::p1_up => (profile_data::PlayerSide::P1, PadDir::Up),
+        VirtualAction::p1_down => (profile_data::PlayerSide::P1, PadDir::Down),
+        VirtualAction::p2_up => (profile_data::PlayerSide::P2, PadDir::Up),
+        VirtualAction::p2_down => (profile_data::PlayerSide::P2, PadDir::Down),
+        _ => return Some(ThemeEffect::None),
+    };
+    Some(handle_rating_dir(state, side, dir, ev.pressed, ev.timestamp))
+}
+
+/// Select with Left or Right steps the course difficulty, as it steps the
+/// chart difficulty on Select Music: Left is easier, Right is harder.
+fn handle_select_chord(state: &mut State, ev: &InputEvent) -> Option<ThemeEffect> {
+    let (side, delta) = match ev.action {
+        VirtualAction::p1_select => {
+            state.select_held[0] = ev.pressed;
+            return Some(ThemeEffect::None);
+        }
+        VirtualAction::p2_select => {
+            state.select_held[1] = ev.pressed;
+            return Some(ThemeEffect::None);
+        }
+        VirtualAction::p1_left | VirtualAction::p1_menu_left => (0, -1),
+        VirtualAction::p1_right | VirtualAction::p1_menu_right => (0, 1),
+        VirtualAction::p2_left | VirtualAction::p2_menu_left => (1, -1),
+        VirtualAction::p2_right | VirtualAction::p2_menu_right => (1, 1),
+        _ => return None,
+    };
+    if !state.select_held[side]
+        || state.exit_prompt != ExitPromptState::None
+        || state.launch_prompt != StageLaunchPrompt::Hidden
+    {
+        return None;
+    }
+    if !ev.pressed {
+        return Some(ThemeEffect::None);
+    }
+    Some(
+        shift_selected_course_rating(state, delta)
+            .map(sfx)
+            .unwrap_or(ThemeEffect::None),
+    )
+}
+
 fn handle_input_impl(
     state: &mut State,
     ev: &InputEvent,
     effects: &mut Vec<ThemeEffect>,
 ) -> ThemeEffect {
+    if let Some(effect) = handle_pad_arrow(state, ev) {
+        return effect;
+    }
+    if let Some(effect) = handle_select_chord(state, ev) {
+        return effect;
+    }
     let dedicated_three_key_nav = state.context.policy.dedicated_three_key_nav;
     let three_key_action = screen_input::three_key_menu_action_enabled(
         &mut state.menu_lr_chord,
@@ -1716,6 +1823,7 @@ fn update_impl(state: &mut State, dt: f32, effects: &mut Vec<ThemeEffect>) {
 
     state.selection_animation_timer += dt;
     state.time_since_selection_change += dt;
+    state.tracklist_elapsed += dt;
 
     let now = Instant::now();
     let moving = state
@@ -2014,7 +2122,7 @@ pub fn select_course_view<'a>(
         let (start, _, _) = course_tracklist_scroll(
             entries.len(),
             SELECT_COURSE_TRACK_ROWS,
-            state.session_elapsed,
+            state.tracklist_elapsed,
         );
         let summary = &state.summary_text;
         SelectCourseItem {
@@ -2296,7 +2404,7 @@ pub fn push_actors(
             .clamp(1, COURSE_TRACKLIST_TARGET_VISIBLE_ROWS);
         let row_spacing = COURSE_TRACKLIST_ROW_SPACING;
         let (start_idx, frac, _) =
-            course_tracklist_scroll(rating.entries.len(), visible_rows, state.session_elapsed);
+            course_tracklist_scroll(rating.entries.len(), visible_rows, state.tracklist_elapsed);
         let rows_to_draw = visible_rows + 2;
         let title_maxwidth = (panel_w - (list_title_x - list_left_x) - list_right_pad).max(40.0);
         for row in 0..rows_to_draw {
