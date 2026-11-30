@@ -902,6 +902,8 @@ pub struct SelectMusicRuntimeView {
     pub leaderboard: Option<SelectMusicLeaderboardView>,
     /// Replacement availability emitted when `GrooveStats` status or policy changes.
     pub unlock_downloads_available: Option<bool>,
+    /// Whether the session has a result screen to look back at.
+    pub previous_results_available: bool,
     /// Completed download event emitted only when the worker queue changes.
     pub ready_song_reload_dirs: Option<Vec<PathBuf>>,
 }
@@ -922,6 +924,7 @@ impl Default for SelectMusicRuntimeView {
             scoreboxes: None,
             leaderboard: None,
             unlock_downloads_available: None,
+            previous_results_available: false,
             ready_song_reload_dirs: None,
         }
     }

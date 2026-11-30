@@ -746,6 +746,7 @@ pub fn sync_runtime_view(state: &mut State, view: SelectMusicRuntimeView) {
     if let Some(available) = view.unlock_downloads_available {
         state.unlock_downloads_available = available;
     }
+    state.previous_results_available = view.previous_results_available;
     if let Some(ready_dirs) = view.ready_song_reload_dirs {
         state.ready_song_reload_dirs.extend(ready_dirs);
     }
@@ -1845,6 +1846,7 @@ pub struct State {
     scoreboxes: [ScoreboxSideView; 2],
     scorebox_presentation: [gs_scorebox::SelectMusicScoreboxPresentation; 2],
     unlock_downloads_available: bool,
+    previous_results_available: bool,
     ready_song_reload_dirs: Vec<PathBuf>,
     sync_graph_mode: SyncGraphMode,
     sync_graph_orientation: GraphOrientation,
@@ -4298,6 +4300,7 @@ pub fn init(init_view: SelectMusicInitView) -> State {
         scoreboxes: Default::default(),
         scorebox_presentation: Default::default(),
         unlock_downloads_available: false,
+        previous_results_available: false,
         ready_song_reload_dirs: Vec::new(),
         sync_graph_mode: SyncGraphMode::PostKernelFingerprint,
         sync_graph_orientation: GraphOrientation::Vertical,
@@ -4553,6 +4556,7 @@ pub fn init_placeholder() -> State {
         scoreboxes: Default::default(),
         scorebox_presentation: Default::default(),
         unlock_downloads_available: false,
+        previous_results_available: false,
         ready_song_reload_dirs: Vec::new(),
         sync_graph_mode: SyncGraphMode::PostKernelFingerprint,
         sync_graph_orientation: GraphOrientation::Vertical,
@@ -5534,7 +5538,9 @@ fn build_select_music_menu(state: &State) -> select_music_menu::MenuLists {
     if state.policy.profile_switch {
         standalone.push(select_music_menu::ITEM_SWITCH_PROFILE);
     }
-    standalone.push(select_music_menu::ITEM_PREVIOUS_RESULTS);
+    standalone.push(select_music_menu::previous_results_item(
+        state.previous_results_available,
+    ));
     standalone.push(select_music_menu::ITEM_SONG_SEARCH);
     if has_song_selected {
         standalone.push(select_music_menu::ITEM_PRACTICE_MODE);
@@ -10096,9 +10102,14 @@ fn dispatch_menu_action(
             hide_select_music_menu(state);
             start_reload_songs_and_courses(state)
         }
-        select_music_menu::Action::PreviousResults => {
+        select_music_menu::Action::PreviousResults { available: false } => {
+            // Nothing has been played this session; the menu stays open, with
+            // the sound an invalid profile choice makes.
+            queue_sfx(state, "assets/sounds/boom.ogg");
+            ThemeEffect::None
+        }
+        select_music_menu::Action::PreviousResults { available: true } => {
             hide_select_music_menu(state);
-            // The shell holds the results; it ignores this when there are none.
             ThemeEffect::Navigate(Screen::Evaluation)
         }
         select_music_menu::Action::ShowLobbies => {
@@ -17493,6 +17504,7 @@ mod tests {
                 leaderboard: Some(crate::views::SelectMusicLeaderboardView::default()),
                 unlock_downloads_available: Some(true),
                 ready_song_reload_dirs: Some(vec![std::path::PathBuf::from("Songs/Unlocks")]),
+                previous_results_available: false,
             },
         );
         assert!(state.scoreboxes[0].online_active);
