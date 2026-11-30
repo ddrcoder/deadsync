@@ -711,6 +711,9 @@ pub struct SelectCoursePolicyView {
     pub music_wheel_switch_speed: u8,
     pub global_offset_seconds: f32,
     pub dedicated_three_key_nav: bool,
+    /// The pads' own arrows are not menu buttons. They still reach this
+    /// screen, for the double tap of Up or Down that changes difficulty.
+    pub only_dedicated_menu_buttons: bool,
     pub difficulty_color_scheme: deadsync_theme::color::DifficultyColorScheme,
 }
 
@@ -724,6 +727,7 @@ impl Default for SelectCoursePolicyView {
             global_offset_seconds: config.global_offset_seconds,
             dedicated_three_key_nav: config.three_key_navigation
                 && config.only_dedicated_menu_buttons,
+            only_dedicated_menu_buttons: config.only_dedicated_menu_buttons,
             difficulty_color_scheme: config.difficulty_color_scheme,
         }
     }

@@ -262,7 +262,11 @@ pub fn pre_screen_input_route(
     if context.only_dedicated_menu_buttons && action.is_gameplay_arrow() {
         let allow_gameplay_arrow = matches!(
             context.screen,
-            Screen::Gameplay | Screen::Practice | Screen::Input | Screen::SelectMusic
+            Screen::Gameplay
+                | Screen::Practice
+                | Screen::Input
+                | Screen::SelectMusic
+                | Screen::SelectCourse
         ) || (context.screen == Screen::Evaluation
             && context.evaluation_test_input_active);
         if !allow_gameplay_arrow {
