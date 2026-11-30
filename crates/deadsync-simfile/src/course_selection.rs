@@ -3,7 +3,7 @@
 use crate::course::{
     self, COURSE_RATING_ORDER, CourseFile, CourseSong, CourseTotals, Difficulty,
     ResolvedCourseStage, SongSort, add_chart_totals, course_difficulty_from_meters, course_meter,
-    nearest_filled_slot, push_song_bpm_range, resolve_course_stage, song_unique_key,
+    nearest_filled_slot, push_song_bpm_range, resolve_course_stage_cached, song_unique_key,
 };
 use deadsync_chart::course::{CourseCyclePlan, CourseSessionPlan, CourseStagePlan};
 use deadsync_chart::{ChartData, SongData, SongPack};
@@ -494,6 +494,8 @@ pub struct CourseResolver {
     song_play_counts: HashMap<String, u32>,
     song_grade_counts: HashMap<String, course::CourseGradeCounts>,
     target_chart_type: String,
+    /// Candidate lists for this resolver's song library.
+    candidates: course::CourseCandidateCache,
 }
 
 impl CourseResolver {
@@ -515,6 +517,7 @@ impl CourseResolver {
             song_play_counts,
             song_grade_counts,
             target_chart_type: target_chart_type.to_string(),
+            candidates: course::CourseCandidateCache::default(),
         }
     }
 
@@ -632,7 +635,7 @@ impl CourseResolver {
             .iter()
             .enumerate()
             .filter_map(move |(entry_index, entry)| {
-                let stage = resolve_course_stage(
+                let stage = resolve_course_stage_cached(
                     path,
                     entry_index,
                     seed,
@@ -647,6 +650,7 @@ impl CourseResolver {
                     &selected_song_keys,
                     &self.target_chart_type,
                     difficulty,
+                    Some(&self.candidates),
                 )?;
                 stage.song.charts.get(stage.chart_index)?;
                 selected_song_keys.push(song_unique_key(&stage.song));

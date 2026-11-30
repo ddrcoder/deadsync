@@ -1,3 +1,4 @@
+use crate::course::resolve_course_stage;
 use super::*;
 use crate::course::{CourseEntry, SongSelect, StepsSpec};
 use deadsync_chart::{ArrowStats, SyncPref};
