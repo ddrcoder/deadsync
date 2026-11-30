@@ -128,6 +128,10 @@ impl ResultHistory {
         self.select_chorded = [false; 2];
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.pages.is_empty()
+    }
+
     /// The kept results, most recent first.
     pub(super) fn newest_first(&self) -> Vec<CourseEvaluationPage> {
         self.pages.iter().rev().cloned().collect()
