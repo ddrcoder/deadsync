@@ -7,7 +7,7 @@ use std::fmt;
 use std::fs;
 use std::hash::Hasher;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use twox_hash::XxHash64;
 
@@ -380,6 +380,132 @@ pub fn resolve_course_stage(
     chart_type: &str,
     course_difficulty: Difficulty,
 ) -> Option<ResolvedCourseStage> {
+    resolve_course_stage_cached(
+        course_path,
+        entry_index,
+        random_seed,
+        entry,
+        by_group_song,
+        by_song,
+        all_songs,
+        songs_by_group,
+        song_play_counts,
+        song_grade_counts,
+        course_type,
+        selected_song_keys,
+        chart_type,
+        course_difficulty,
+        None,
+    )
+}
+
+/// Which charts a random or sorted course entry may draw from, by the songs
+/// searched and the entry's step filter.
+///
+/// Finding them means looking at every chart of every song searched. A course
+/// library asks the same question over and over: forty "any song rated 5"
+/// entries in one course, a random course for each pack. One cache serves one
+/// song library; the owner drops it when the library is replaced.
+#[derive(Default)]
+pub struct CourseCandidateCache {
+    lists: Mutex<HashMap<CandidateKey, Arc<CachedCandidates>>>,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct CandidateKey {
+    /// The group searched, lowercased; `None` for the whole library.
+    group: Option<String>,
+    chart_type: String,
+    steps: CandidateSteps,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum CandidateSteps {
+    Difficulty(u8),
+    Meter(i32, i32),
+}
+
+struct CachedCandidates {
+    /// Each matching song: its index in the songs searched, and its charts as
+    /// a range of `chart_indices`.
+    items: Vec<(usize, std::ops::Range<usize>)>,
+    chart_indices: Vec<usize>,
+}
+
+/// [`course_candidates`] for one group or the whole library, through `cache`.
+fn cached_course_candidates<'a>(
+    cache: Option<&CourseCandidateCache>,
+    group: Option<&str>,
+    songs: &'a [Arc<SongData>],
+    entry: &CourseEntry,
+    chart_type: &str,
+) -> CourseCandidates<'a> {
+    let steps = match (&entry.song, &entry.steps) {
+        // A song select filters on more than its steps.
+        (CourseSong::Select(_), _) | (_, StepsSpec::Unknown { .. }) => None,
+        (_, StepsSpec::Difficulty(difficulty)) => {
+            Some(CandidateSteps::Difficulty(*difficulty as u8))
+        }
+        (_, StepsSpec::MeterRange { low, high }) => Some(CandidateSteps::Meter(*low, *high)),
+    };
+    let (Some(cache), Some(steps)) = (cache, steps) else {
+        return course_candidates(songs, entry, chart_type);
+    };
+    let key = CandidateKey {
+        group: group.map(str::to_ascii_lowercase),
+        chart_type: chart_type.to_ascii_lowercase(),
+        steps,
+    };
+    let cached = {
+        let mut lists = cache.lists.lock().unwrap_or_else(PoisonError::into_inner);
+        Arc::clone(lists.entry(key).or_insert_with(|| {
+            let found = course_candidates(songs, entry, chart_type);
+            Arc::new(CachedCandidates {
+                items: found
+                    .items
+                    .iter()
+                    .map(|item| (item.source_index, item.chart_indices.clone()))
+                    .collect(),
+                chart_indices: found.chart_indices,
+            })
+        }))
+    };
+    CourseCandidates {
+        items: cached
+            .items
+            .iter()
+            .filter_map(|(source_index, chart_indices)| {
+                Some(CourseCandidate {
+                    song: songs.get(*source_index)?,
+                    song_key: OnceCell::new(),
+                    chart_indices: chart_indices.clone(),
+                    source_index: *source_index,
+                })
+            })
+            .collect(),
+        chart_indices: cached.chart_indices.clone(),
+    }
+}
+
+/// [`resolve_course_stage`], reusing the candidate lists in `cache`.
+pub fn resolve_course_stage_cached(
+
+    course_path: &Path,
+    entry_index: usize,
+    random_seed: u64,
+    entry: &CourseEntry,
+    by_group_song: &HashMap<(String, String), Arc<SongData>>,
+    by_song: &HashMap<String, Arc<SongData>>,
+    all_songs: &[Arc<SongData>],
+    songs_by_group: &HashMap<String, Vec<Arc<SongData>>>,
+    song_play_counts: &HashMap<String, u32>,
+    song_grade_counts: &HashMap<String, CourseGradeCounts>,
+    course_type: CourseType,
+    selected_song_keys: &[String],
+    chart_type: &str,
+    course_difficulty: Difficulty,
+    cache: Option<&CourseCandidateCache>,
+) -> Option<ResolvedCourseStage> {
     let mut candidates = match &entry.song {
         CourseSong::Fixed { group, song } => {
             let song_key = song.trim().to_ascii_lowercase();
@@ -400,12 +526,14 @@ pub fn resolve_course_stage(
             );
         }
         CourseSong::SortPick { .. } | CourseSong::RandomAny => {
-            course_candidates(all_songs, entry, chart_type)
+            cached_course_candidates(cache, None, all_songs, entry, chart_type)
         }
         CourseSong::RandomWithinGroup { group } => songs_by_group
             .iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(group.trim()))
-            .map(|(_, songs)| course_candidates(songs, entry, chart_type))
+            .map(|(name, songs)| {
+                cached_course_candidates(cache, Some(name), songs, entry, chart_type)
+            })
             .unwrap_or_default(),
         CourseSong::Select(select) => {
             select_course_candidates(select, all_songs, songs_by_group, entry, chart_type)
