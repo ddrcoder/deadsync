@@ -537,6 +537,7 @@ pub struct State {
     three_key_focus: ThreeKeyFocus,
     /// Per player: Select is down, for Select with Left or Right.
     select_held: [bool; 2],
+    exit_code: super::select_music::ExitCodeTracker,
     /// Seconds the shown song list has been up; its scroll starts from the
     /// top whenever the course or its difficulty changes.
     tracklist_elapsed: f32,
@@ -1192,6 +1193,7 @@ pub fn init_prepared(catalog: PreparedCourseCatalog, init_view: SelectCoursePres
         menu_lr_undo: 0,
         three_key_focus: ThreeKeyFocus::Wheel,
         select_held: [false; 2],
+        exit_code: Default::default(),
         tracklist_elapsed: 0.0,
     };
     rebuild_displayed_entries(&mut state);
@@ -1483,6 +1485,34 @@ fn handle_pad_arrow(state: &mut State, ev: &InputEvent) -> Option<ThemeEffect> {
     Some(handle_rating_dir(state, side, dir, ev.pressed, ev.timestamp))
 }
 
+/// Left, Left, Right, Right, twice over, asks to leave, as on Select Music.
+/// Any other press by that player starts the code again.
+fn exit_code_entered(state: &mut State, ev: &InputEvent) -> bool {
+    if !ev.pressed
+        || state.exit_prompt != ExitPromptState::None
+        || state.launch_prompt != StageLaunchPrompt::Hidden
+    {
+        return false;
+    }
+    use profile_data::PlayerSide::{P1, P2};
+    let (side, left) = match ev.action {
+        VirtualAction::p1_left | VirtualAction::p1_menu_left => (P1, true),
+        VirtualAction::p1_right | VirtualAction::p1_menu_right => (P1, false),
+        VirtualAction::p2_left | VirtualAction::p2_menu_left => (P2, true),
+        VirtualAction::p2_right | VirtualAction::p2_menu_right => (P2, false),
+        VirtualAction::p1_start | VirtualAction::p1_back | VirtualAction::p1_select => {
+            state.exit_code.reset(P1);
+            return false;
+        }
+        VirtualAction::p2_start | VirtualAction::p2_back | VirtualAction::p2_select => {
+            state.exit_code.reset(P2);
+            return false;
+        }
+        _ => return false,
+    };
+    state.exit_code.check_left_right(side, left, ev.timestamp)
+}
+
 /// Select with Left or Right steps the course difficulty, as it steps the
 /// chart difficulty on Select Music: Left is easier, Right is harder.
 fn handle_select_chord(state: &mut State, ev: &InputEvent) -> Option<ThemeEffect> {
@@ -1527,6 +1557,11 @@ fn handle_input_impl(
     }
     if let Some(effect) = handle_select_chord(state, ev) {
         return effect;
+    }
+    if exit_code_entered(state, ev) {
+        clear_wheel_hold(state);
+        begin_exit_prompt(state);
+        return ThemeEffect::None;
     }
     let dedicated_three_key_nav = state.context.policy.dedicated_three_key_nav;
     let three_key_action = screen_input::three_key_menu_action_enabled(
