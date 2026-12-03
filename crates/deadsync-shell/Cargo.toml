@@ -29,6 +29,7 @@ deadlib-input-native = { path = "../deadlib-input-native" }
 deadsync-import = { path = "../deadsync-import" }
 deadsync-lights = { path = "../deadsync-lights" }
 deadsync-noteskin = { path = "../deadsync-noteskin" }
+deadlib-net = { path = "../deadlib-net" }
 deadsync-online = { path = "../deadsync-online" }
 deadsync-profile = { path = "../deadsync-profile" }
 deadsync-profile-gameplay = { path = "../deadsync-profile-gameplay" }
@@ -51,7 +52,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 smallvec = "1.16.5"
-ureq = { version = "3.5.2", features = ["rustls"] }
+ureq = { version = "3.5.2", default-features = false, features = ["gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 winit = "0.30.13"
 zip = { version = "9.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 

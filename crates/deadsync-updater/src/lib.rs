@@ -114,6 +114,7 @@ const DOWNLOAD_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const DOWNLOAD_RESOLVE_TIMEOUT: Duration = Duration::from_secs(10);
 
 static CHECK_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+    deadlib_net::install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent())
         .timeout_global(Some(CHECK_TIMEOUT))
@@ -122,6 +123,7 @@ static CHECK_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(
 });
 
 static DOWNLOAD_AGENT: std::sync::LazyLock<ureq::Agent> = std::sync::LazyLock::new(|| {
+    deadlib_net::install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent())
         .timeout_connect(Some(DOWNLOAD_CONNECT_TIMEOUT))

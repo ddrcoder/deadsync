@@ -5,6 +5,7 @@ edition = "2024"
 license = "GPL-3.0"
 
 [dependencies]
+deadlib-net = { path = "../deadlib-net" }
 deadsync-version = { path = "../deadsync-version" }
 flate2 = "1.1.11"
 log = "0.4.35"
@@ -14,7 +15,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 tar = { version = "0.4.46", default-features = false }
-ureq = { version = "3.5.2", features = ["json", "rustls"] }
+ureq = { version = "3.5.2", default-features = false, features = ["gzip", "json", "rustls-no-provider", "rustls-webpki-roots"] }
 zip = { version = "9.6.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "macos"))'.dependencies]

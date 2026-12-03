@@ -210,8 +210,22 @@ pub fn log_body_snippet(text: impl Into<String>) -> String {
     text
 }
 
+/// Makes aws-lc-rs the process's TLS provider, once. Every agent is built
+/// after this, so each HTTPS and WebSocket handshake offers the
+/// X25519MLKEM768 post-quantum hybrid first and falls back to the classical
+/// groups for servers that do not speak it. Call it before building a
+/// `ureq` agent anywhere else: without a provider `ureq` panics.
+pub fn install_tls_provider() {
+    static INSTALL: std::sync::Once = std::sync::Once::new();
+    INSTALL.call_once(|| {
+        // Losing the race to a provider installed elsewhere is not an error.
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    });
+}
+
 #[must_use]
 pub fn build_agent(config: AgentConfig, user_agent: impl AsRef<str>) -> ureq::Agent {
+    install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent)
         .timeout_global(Some(config.timeout))
@@ -228,6 +242,7 @@ pub fn build_agent_with_connect(
     connect: Duration,
     user_agent: impl AsRef<str>,
 ) -> ureq::Agent {
+    install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent)
         .timeout_global(Some(config.timeout))
@@ -247,6 +262,7 @@ pub fn build_agent_with_pool(
     per_host: usize,
     user_agent: impl AsRef<str>,
 ) -> ureq::Agent {
+    install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent)
         .timeout_global(Some(config.timeout))
@@ -263,6 +279,7 @@ pub fn build_streaming_agent(
     resolve: Duration,
     user_agent: impl AsRef<str>,
 ) -> ureq::Agent {
+    install_tls_provider();
     ureq::Agent::config_builder()
         .user_agent(user_agent)
         .timeout_connect(Some(connect))
@@ -299,6 +316,16 @@ mod tests {
     use super::*;
 
     const USER_AGENT: &str = "Example/1.0";
+
+    #[test]
+    fn tls_offers_the_post_quantum_hybrid_first() {
+        install_tls_provider();
+        let provider = rustls::crypto::CryptoProvider::get_default().expect("provider installed");
+        assert_eq!(
+            provider.kx_groups.first().map(|group| group.name()),
+            Some(rustls::NamedGroup::X25519MLKEM768)
+        );
+    }
 
     fn assert_user_agent(agent: &ureq::Agent) {
         match agent.config().user_agent() {

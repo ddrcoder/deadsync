@@ -161,6 +161,7 @@ fn install_from(target: &Path, asset: &ReleaseAsset, expected: &[u8; 32]) -> Res
     let archive = stage.0.join("source.zip");
     let mut last = Instant::now();
     let oversized = AtomicBool::new(false);
+    deadlib_net::install_tls_provider();
     let agent: ureq::Agent = ureq::Agent::config_builder()
         .user_agent(deadsync_updater::user_agent())
         .timeout_connect(Some(Duration::from_secs(15)))
