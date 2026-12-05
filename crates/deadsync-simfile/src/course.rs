@@ -168,8 +168,122 @@ impl fmt::Display for CourseRefError {
 pub fn parse_course_file(path: &Path) -> Result<CourseFile, String> {
     let data = fs::read(path)
         .map_err(|error| format!("Failed to read course '{}': {error}", path.display()))?;
-    rssp::course::parse_crs(&data)
+    parse_course_bytes(&data)
         .map_err(|error| format!("Failed to parse course '{}': {error}", path.display()))
+}
+
+fn parse_course_bytes(data: &[u8]) -> Result<CourseFile, String> {
+    let mut course = rssp::course::parse_crs(data)?;
+    let timed = course_entry_timed_mods(data);
+    // A count mismatch means the scan and the parser disagree about which
+    // tags are entries. Dropping the timed mods beats playing them on the
+    // wrong song.
+    if timed.len() == course.entries.len() {
+        for (entry, timed) in course.entries.iter_mut().zip(timed) {
+            if !timed.is_empty() {
+                // Gameplay splits the entry's own mods from the timed
+                // attacks at the first `TIME=`.
+                entry.modifiers.push('\n');
+                entry.modifiers.push_str(&timed);
+            }
+        }
+    }
+    Ok(course)
+}
+
+// The course parser ends a tag value at the first `;` that is not escaped.
+fn course_tag_value_len(value: &[u8]) -> Option<usize> {
+    let mut backslashes = 0usize;
+    for (index, &byte) in value.iter().enumerate() {
+        if byte == b';' && backslashes & 1 == 0 {
+            return Some(index);
+        }
+        backslashes = if byte == b'\\' { backslashes + 1 } else { 0 };
+    }
+    None
+}
+
+fn find_time_key(text: &str) -> Option<usize> {
+    text.as_bytes()
+        .windows(5)
+        .position(|window| window.eq_ignore_ascii_case(b"TIME="))
+}
+
+// Appends the attacks of one `#MODS` value, without `//` comments, starting
+// at its first `TIME=` key.
+fn push_course_mods_block(out: &mut String, value: &[u8]) {
+    let value = String::from_utf8_lossy(value);
+    let mut block = String::with_capacity(value.len());
+    for line in value.lines() {
+        let line = line.find("//").map_or(line, |comment| &line[..comment]);
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if !block.is_empty() {
+            block.push('\n');
+        }
+        block.push_str(line);
+    }
+    let Some(start) = find_time_key(&block) else {
+        return;
+    };
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    out.push_str(&block[start..]);
+}
+
+// The course parser drops a `#SONGSELECT` with a malformed parameter. Asking
+// it about the lone tag keeps this scan aligned with its entries.
+fn song_select_makes_entry(value: &[u8]) -> bool {
+    const PREFIX: &[u8] = b"#COURSE:x;#SONGSELECT:";
+    let mut probe = Vec::with_capacity(PREFIX.len() + value.len());
+    probe.extend_from_slice(PREFIX);
+    probe.extend_from_slice(value);
+    rssp::course::parse_crs(&probe).is_ok_and(|course| course.entries.len() == 1)
+}
+
+/// Returns the timed attacks of the `#MODS` tags that precede each course
+/// entry, one string per `#SONG` or accepted `#SONGSELECT` in file order.
+///
+/// The course parser ignores `#MODS`, so this scan walks the tags the same
+/// way it does and hands each run of `#MODS` tags to the entry that follows.
+#[must_use]
+pub fn course_entry_timed_mods(data: &[u8]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut pending = String::new();
+    let mut cursor = 0usize;
+    while cursor < data.len() {
+        let Some(tag_offset) = data[cursor..].iter().position(|&byte| byte == b'#') else {
+            break;
+        };
+        cursor += tag_offset;
+        let tag = &data[cursor..];
+        let Some(name_end) = tag.iter().position(|&byte| byte == b':') else {
+            cursor += 1;
+            continue;
+        };
+        let name = &tag[1..name_end];
+        let rest = &tag[name_end + 1..];
+        let (value_len, advance) =
+            course_tag_value_len(rest).map_or((rest.len(), rest.len()), |len| (len, len + 1));
+        let value = &rest[..value_len];
+        cursor += name_end + 1 + advance;
+
+        if name.eq_ignore_ascii_case(b"MODS") {
+            push_course_mods_block(&mut pending, value);
+        } else if name.eq_ignore_ascii_case(b"SONG") {
+            out.push(std::mem::take(&mut pending));
+        } else if name.eq_ignore_ascii_case(b"SONGSELECT") {
+            // Attacks written for a rejected entry must not reach the next.
+            let timed = std::mem::take(&mut pending);
+            if song_select_makes_entry(value) {
+                out.push(timed);
+            }
+        }
+    }
+    out
 }
 
 #[must_use]
@@ -1865,6 +1979,97 @@ mod tests {
         );
 
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn course_timed_mods_read_a_multi_line_block() {
+        let data = b"#COURSE:Timed;\n#METER:REGULAR:9;\n\n#MODS:\n\
+            TIME=5.818:END=17.444:MODS=*.2 115% brake:\n\
+            TIME=0.1:END=5.818:MODS=*100 100% centered: // snap\n\
+            // TIME=1:END=2:MODS=dark:\n\
+            TIME=81.1:LEN=2.1:MODS=wide:;\n\
+            #SONG:In The Groove/Pandemonium:Easy:;\n";
+
+        assert_eq!(
+            course_entry_timed_mods(data),
+            vec![
+                "TIME=5.818:END=17.444:MODS=*.2 115% brake:\n\
+                 TIME=0.1:END=5.818:MODS=*100 100% centered:\n\
+                 TIME=81.1:LEN=2.1:MODS=wide:"
+                    .to_string()
+            ]
+        );
+    }
+
+    #[test]
+    fn course_timed_mods_join_one_tag_per_line() {
+        let data = b"#COURSE:Timed;\n\
+            #MODS:TIME=1.5:END=3:MODS=drunk;\n\
+            #mods:time=4:len=2:mods=*2 50% tipsy;\n\
+            #SONG:Pack/Song:Hard:mirror;\n";
+
+        assert_eq!(
+            course_entry_timed_mods(data),
+            vec!["TIME=1.5:END=3:MODS=drunk\ntime=4:len=2:mods=*2 50% tipsy".to_string()]
+        );
+
+        let course = parse_course_bytes(data).unwrap();
+        assert_eq!(
+            course.entries[0].modifiers,
+            "mirror\nTIME=1.5:END=3:MODS=drunk\ntime=4:len=2:mods=*2 50% tipsy"
+        );
+    }
+
+    #[test]
+    fn course_timed_mods_only_change_entries_with_a_block() {
+        let data = b"#COURSE:Mixed;\n\
+            #SONG:Pack/First:Hard:1.5x,mirror;\n\
+            #MODS:TIME=2:END=4:MODS=blink;\n\
+            #SONG:Pack/Second:Hard:;\n\
+            #MODS:no attacks here;\n\
+            #SONG:Pack/Third:Hard:failoff;\n\
+            #MODS:TIME=6:END=8:MODS=dark;\n\
+            #SONGSELECT:GROUP=Pack:SORT=MostPlays,1:MODS=wide;\n";
+
+        let untimed = rssp::course::parse_crs(data).unwrap();
+        let course = parse_course_bytes(data).unwrap();
+        let modifiers: Vec<_> = course
+            .entries
+            .iter()
+            .map(|entry| entry.modifiers.as_str())
+            .collect();
+
+        assert_eq!(
+            modifiers,
+            [
+                "1.5x,mirror",
+                "\nTIME=2:END=4:MODS=blink",
+                "failoff",
+                "wide\nTIME=6:END=8:MODS=dark",
+            ]
+        );
+        assert_eq!(course.entries[0].modifiers, untimed.entries[0].modifiers);
+        assert_eq!(course.entries[2].modifiers, untimed.entries[2].modifiers);
+    }
+
+    #[test]
+    fn course_timed_mods_stay_aligned_past_a_rejected_songselect() {
+        let data = b"#COURSE:Rejected;\n\
+            #MODS:TIME=1:END=2:MODS=drunk;\n\
+            #SONGSELECT:GROUP=Pack:SORT=Bogus,1;\n\
+            #SONG:Pack/Kept:Hard:;\n\
+            #MODS:TIME=3:END=4:MODS=tipsy;\n\
+            #SONGSELECT:GROUP=Pack:SORT=MostPlays,1;\n";
+
+        let course = parse_course_bytes(data).unwrap();
+
+        assert_eq!(course.entries.len(), 2);
+        assert_eq!(
+            course_entry_timed_mods(data),
+            vec![String::new(), "TIME=3:END=4:MODS=tipsy".to_string()]
+        );
+        assert_eq!(course.entries[0].modifiers, "");
+        assert_eq!(course.entries[1].modifiers, "\nTIME=3:END=4:MODS=tipsy");
     }
 
     #[test]

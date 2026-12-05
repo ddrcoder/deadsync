@@ -823,18 +823,17 @@ where
             )
             .into()
         });
+    let course_mask_windows = course_modifiers
+        .as_deref()
+        .map(build_course_modifier_mask_windows)
+        .unwrap_or_default();
     let attack_mask_windows: [Vec<AttackMaskWindow>; MAX_PLAYERS] = std::array::from_fn(|player| {
         if player >= num_players {
             return Vec::new();
         }
         let mut windows = build_attack_mask_windows(&attack_option_windows[player]);
         windows.extend(song_lua_mask_windows[player].iter().copied());
-        if let Some(window) = course_modifiers
-            .as_deref()
-            .and_then(build_course_modifier_mask_window)
-        {
-            windows.push(window);
-        }
+        windows.extend(course_mask_windows.iter().copied());
         windows
     });
     let reverse_scroll: [bool; MAX_PLAYERS] = std::array::from_fn(|player| {
