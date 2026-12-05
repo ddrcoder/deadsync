@@ -4341,6 +4341,89 @@ mod tests {
     }
 
     #[test]
+    fn course_modifiers_split_at_the_first_timed_attack() {
+        assert_eq!(
+            split_course_modifiers("C650,mirror"),
+            ("C650,mirror", "")
+        );
+        assert_eq!(split_course_modifiers(""), ("", ""));
+        assert_eq!(
+            split_course_modifiers("failoff\nTIME=1:END=2:MODS=dark:\ntime=3:LEN=1:MODS=blink"),
+            ("failoff", "TIME=1:END=2:MODS=dark:\ntime=3:LEN=1:MODS=blink")
+        );
+        assert_eq!(
+            split_course_modifiers("\nTIME=1:END=2:MODS=dark"),
+            ("", "TIME=1:END=2:MODS=dark")
+        );
+    }
+
+    #[test]
+    fn course_chart_attacks_keep_static_mods_in_one_whole_song_attack() {
+        assert_eq!(
+            course_chart_attacks("1.5x, mirror", 90.0),
+            format!("TIME=-1000000:LEN={}:MODS=1.5x, mirror", 90.0_f32 + 2_000_000.0)
+        );
+        assert_eq!(
+            course_chart_attacks("mirror\nTIME=69.8:END=81.1:MODS= noholds:", 90.0),
+            format!(
+                "TIME=-1000000:LEN={}:MODS=mirror\nTIME=69.8:END=81.1:MODS= noholds:",
+                90.0_f32 + 2_000_000.0
+            )
+        );
+        assert_eq!(
+            course_chart_attacks("\nTIME=69.8:END=81.1:MODS=big:", 90.0),
+            "TIME=69.8:END=81.1:MODS=big:"
+        );
+
+        let windows = parse_chart_attack_windows(&course_chart_attacks(
+            "mirror\nTIME=69.8:END=81.1:MODS= noholds:",
+            90.0,
+        ));
+        assert_eq!(windows.len(), 2);
+        assert_eq!(windows[0].mods, "mirror");
+        assert_near(windows[1].start_second, 69.8);
+        assert_eq!(windows[1].mods, "noholds");
+    }
+
+    #[test]
+    fn course_timed_modifiers_build_reverting_windows_after_the_static_one() {
+        let windows = build_course_modifier_mask_windows(
+            "failoff,C650\n\
+             TIME=5.818:END=17.444:MODS=*.2 115% brake:\n\
+             TIME=17.5:LEN=3.84:MODS=blink:",
+        );
+
+        assert_eq!(windows.len(), 3);
+        assert_eq!(windows[0].start_second, f32::MIN);
+        assert_eq!(windows[0].end_second, f32::MAX);
+        assert!(windows[0].persist_after_end);
+        assert_eq!(windows[0].fail_type, Some(GameplayFailType::Off));
+        assert_eq!(windows[0].scroll_speed, Some(ScrollSpeedSetting::CMod(650.0)));
+        assert_near(windows[1].start_second, 5.818);
+        assert_near(windows[1].end_second, 17.444);
+        assert!(!windows[1].persist_after_end);
+        assert_eq!(windows[1].accel.brake, Some(1.15));
+        assert_eq!(windows[1].fail_type, None);
+        assert_near(windows[2].start_second, 17.5);
+        assert_near(windows[2].end_second, 21.34);
+        assert!(!windows[2].persist_after_end);
+    }
+
+    #[test]
+    fn course_timed_modifiers_work_without_static_mods() {
+        let windows = build_course_modifier_mask_windows("\nTIME=1:END=2:MODS=dark");
+
+        assert_eq!(windows.len(), 1);
+        assert_near(windows[0].start_second, 1.0);
+        assert_near(windows[0].end_second, 2.0);
+        assert!(!windows[0].persist_after_end);
+        assert_eq!(
+            build_course_modifier_mask_windows("C650,30% reverse"),
+            Vec::from_iter(build_course_modifier_mask_window("C650,30% reverse"))
+        );
+    }
+
+    #[test]
     fn attack_mod_parser_maps_chart_masks_and_turn_options() {
         let mods = parse_attack_mods(
             "wide,big,quick,bmrize,skippy,echo,stomp,mines,little,nomines,noholds,\

@@ -164,10 +164,7 @@ pub fn apply_chart_attacks_transforms(
     course_modifiers: Option<&str>,
 ) {
     if let Some(modifiers) = course_modifiers.filter(|mods| !mods.trim().is_empty()) {
-        let course_attack = format!(
-            "TIME=-1000000:LEN={}:MODS={modifiers}",
-            song_length_seconds.max(0.0) + 2_000_000.0
-        );
+        let course_attack = course_chart_attacks(modifiers, song_length_seconds);
         let players = std::array::from_fn(|player| ChartAttackTransformPlayer {
             chart_attacks: Some(course_attack.as_str()),
             attack_mode: GameplayAttackMode::On,
