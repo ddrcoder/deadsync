@@ -421,7 +421,7 @@ static SONG_LUA_BAKE_CACHE: std::sync::OnceLock<deadsync_song_lua::bake_cache::B
 /// load against a fresh bake without changing the Song Lua mode.
 pub fn init_song_lua_bake_cache(directory: std::path::PathBuf) {
     if std::env::var_os("DEADSYNC_SONG_LUA_BAKE_CACHE").is_some_and(|value| value == "0") {
-        log::info!("Song Lua bake cache disabled by DEADSYNC_SONG_LUA_BAKE_CACHE=0");
+        deadlib_log::info!("Song Lua bake cache disabled by DEADSYNC_SONG_LUA_BAKE_CACHE=0");
         return;
     }
     let _ = SONG_LUA_BAKE_CACHE.set(deadsync_song_lua::bake_cache::BakeCache::new(

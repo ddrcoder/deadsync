@@ -49,7 +49,7 @@ use std::io::{self, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use twox_hash::XxHash64;
+use deadlib_hash::Xxh64 as XxHash64;
 
 type CompiledSongLua<S> = crate::CompiledSongLua<
     crate::SongLuaOverlayActor<crate::SongLuaOverlayKind<S, TexturedMeshVertex, TextAttribute>>,
@@ -185,14 +185,14 @@ where
     let directory = cache.song_directory(&context.song_dir);
     match load(&directory, &fixed, &session) {
         Ok(prepared) => {
-            log::info!(
+            deadlib_log::info!(
                 "Song Lua bake cache hit for '{}' in {:.1} ms",
                 song.title,
                 lookup_started.elapsed().as_secs_f64() * 1000.0,
             );
             return (prepared, BakeCacheStatus::Hit);
         }
-        Err(miss) => log::info!("Song Lua bake cache miss for '{}': {miss}", song.title),
+        Err(miss) => deadlib_log::info!("Song Lua bake cache miss for '{}': {miss}", song.title),
     }
     // A compile error may be transient (a file mid-copy), and its fallback
     // output is not what a clean bake of the same inputs produces.
@@ -216,7 +216,7 @@ where
             let inputs = entry_inputs(session, &reads, &context.song_dir);
             match store(cache, &directory, &fixed, &inputs, &prepared) {
                 Ok(bytes) => {
-                    log::info!(
+                    deadlib_log::info!(
                         "Song Lua bake for '{}' stored in the bake cache ({bytes} bytes)",
                         song.title,
                     );
@@ -227,7 +227,7 @@ where
         }
     };
     if let BakeCacheStatus::NotStored(reason) = &status {
-        log::info!(
+        deadlib_log::info!(
             "Song Lua bake for '{}' not stored in the bake cache: {reason}",
             song.title,
         );
@@ -587,10 +587,11 @@ fn observed_input(name: &str) -> Option<u64> {
         "MonthOfYear" => date.month_of_year,
         "DayOfMonth" => date.day_of_month,
         "DayOfYear" => {
-            use chrono::Datelike;
-            let month = u32::try_from(date.month_of_year.checked_add(1)?).ok()?;
-            let day = u32::try_from(date.day_of_month).ok()?;
-            chrono::NaiveDate::from_ymd_opt(date.year, month, day)?.ordinal0() as i32
+            let month = usize::try_from(date.month_of_year).ok().filter(|month| *month < 12)?;
+            let day = date.day_of_month.checked_sub(1).filter(|day| (0..31).contains(day))?;
+            let leap = date.year % 4 == 0 && (date.year % 100 != 0 || date.year % 400 == 0);
+            const BEFORE: [i32; 12] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334];
+            BEFORE[month] + i32::from(leap && month >= 2) + day
         }
         "Hour" => date.hour,
         _ => return None,
@@ -1010,7 +1011,7 @@ where
             }
             Entry::OtherSession(differences) => other_sessions.push(differences),
             Entry::Stale(reason) => {
-                log::debug!("Removing bake cache entry {}: {reason}", path.display());
+                deadlib_log::debug!("Removing bake cache entry {}: {reason}", path.display());
                 let _ = fs::remove_file(&path);
                 stale.push(reason);
             }

@@ -214,7 +214,7 @@ pub(crate) fn lua_source(text: &str, dir: &Path) -> String {
     for layer in layers(text) {
         let kind = layer.get("Type").unwrap_or("sprite").to_ascii_lowercase();
         if !matches!(kind.as_str(), "sprite" | "0" | "1" | "") {
-            log::warn!(
+            deadlib_log::warn!(
                 "{}: BGAnimation layer type '{kind}' is not supported; skipping layer",
                 dir.display()
             );
@@ -224,7 +224,7 @@ pub(crate) fn lua_source(text: &str, dir: &Path) -> String {
             continue;
         };
         let Some(path) = resolve_file(dir, file) else {
-            log::warn!("{}: BGAnimation layer file '{file}' not found", dir.display());
+            deadlib_log::warn!("{}: BGAnimation layer file '{file}' not found", dir.display());
             continue;
         };
         let stretch = kind == "1"
@@ -238,7 +238,7 @@ pub(crate) fn lua_source(text: &str, dir: &Path) -> String {
             .is_some_and(|ext| ext.eq_ignore_ascii_case("sprite"));
         if is_sprite_file {
             let Some(sprite) = sprite_file(&path) else {
-                log::warn!("{}: could not read sprite file", path.display());
+                deadlib_log::warn!("{}: could not read sprite file", path.display());
                 out.push_str("},\n");
                 continue;
             };
