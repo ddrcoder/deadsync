@@ -647,6 +647,7 @@ impl App {
                 scoreboxes,
                 leaderboard,
                 unlock_downloads_available,
+                previous_results_available: !self.state.screens.result_history.is_empty(),
                 ready_song_reload_dirs,
             },
         );

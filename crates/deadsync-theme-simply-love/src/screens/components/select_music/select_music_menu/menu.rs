@@ -523,6 +523,11 @@ fn item_tint(item: &Item, focus_lerp: f32) -> [f32; 3] {
             lerp_scalar(0.32, 0.48, focus_lerp),
         ];
     }
+    // Nothing to look back at yet: listed, but dimmed whether focused or not.
+    if matches!(&item.action, Action::PreviousResults { available: false }) {
+        let v = lerp_scalar(TEXT_UNFOCUSED_GRAY * 0.45, TEXT_UNFOCUSED_GRAY * 0.7, focus_lerp);
+        return [v, v, v];
+    }
     if matches!(&item.action, Action::BackToMain) {
         [
             lerp_scalar(
