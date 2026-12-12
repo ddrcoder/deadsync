@@ -996,8 +996,10 @@ struct ExitCodeSideState {
     first_input_at: Option<Instant>,
 }
 
+/// Left, Left, Right, Right, twice over: the code that asks to leave a
+/// selection screen from menu buttons alone. Select Course uses it too.
 #[derive(Clone, Copy, Debug, Default)]
-struct ExitCodeTracker {
+pub(super) struct ExitCodeTracker {
     p1: ExitCodeSideState,
     p2: ExitCodeSideState,
 }
@@ -1057,8 +1059,23 @@ impl ExitCodeTracker {
     }
 
     #[inline(always)]
-    const fn reset(&mut self, side: profile_data::PlayerSide) {
+    pub(super) const fn reset(&mut self, side: profile_data::PlayerSide) {
         self.side_mut(side).reset();
+    }
+
+    /// Feeds one Left or Right press. Returns whether it completed the code.
+    pub(super) fn check_left_right(
+        &mut self,
+        side: profile_data::PlayerSide,
+        left: bool,
+        timestamp: Instant,
+    ) -> bool {
+        let dir = if left {
+            NavDirection::Left
+        } else {
+            NavDirection::Right
+        };
+        self.check(side, dir, timestamp)
     }
 
     #[inline(always)]
