@@ -325,7 +325,7 @@ upload_record! {
 }
 
 upload_record! {
-    #[derive(Clone, Copy, Debug, PartialEq)]
+    #[derive(Clone, Copy, Debug, PartialEq, bincode::Encode, bincode::Decode)]
     pub struct TexturedMeshVertex {
         /// Object-space normal; w selects texgen (bit 0 primary, bit 1 additive).
         /// Bit 2 enables the secondary additive texture stage.
@@ -485,7 +485,7 @@ upload_record! {
 }
 
 /// Which winding to discard. Encoded identically in every mesh shader.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, bincode::Encode, bincode::Decode)]
 #[repr(u8)]
 pub enum CullMode {
     #[default]

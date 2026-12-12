@@ -8,6 +8,7 @@ license = "GPL-3.0"
 test-support = []
 [dependencies]
 deadlib-hash = { path = "../deadlib-hash", features = ["std"] }
+bincode = { package = "deadlib-bincode", version = "=2.0.1", path = "../deadlib-bincode" }
 deadlib-image-io = { path = "../deadlib-image-io" }
 deadlib-lua = { path = "../deadlib-lua", default-features = false }
 deadlib-render-core = { path = "../deadlib-render-core" }
@@ -27,6 +28,7 @@ deadlib-os = { path = "../deadlib-os" }
 deadlib-image = { path = "../deadlib-image" }
 deadlib-log = { path = "../deadlib-log" }
 deadlib-collection = { path = "../deadlib-collection" }
+zstd = "0.14.4"
 
 [lints.clippy]
 perf = { level = "warn", priority = -1 }
@@ -37,7 +39,6 @@ inline_always = "allow"
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
 image = { version = "0.25.10", default-features = false, features = ["png", "jpeg"] }
 deadlib-audio-decode = { path = "../deadlib-audio-decode" }
-zstd = "0.14.4"
 tempfile = "3.27.0"
 deadsync-assets = { path = "../deadsync-assets" }
 deadsync-config = { path = "../deadsync-config" }
@@ -213,6 +214,10 @@ required-features = ["test-support"]
 [[test]]
 name = "input"
 required-features = ["test-support"]
+
+[[test]]
+name = "bake_cache"
+required-features = []
 
 [[test]]
 name = "baked_program"
