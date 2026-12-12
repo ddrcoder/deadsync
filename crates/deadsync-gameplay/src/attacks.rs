@@ -702,6 +702,51 @@ pub fn build_song_lua_constant_attack_mask_window(
     })
 }
 
+/// Splits a course entry's modifiers into the mods that hold for the whole
+/// song and the timed attacks that follow them from the first `TIME=` key.
+#[must_use]
+pub fn split_course_modifiers(modifiers: &str) -> (&str, &str) {
+    match find_attack_time(modifiers.as_bytes(), 0) {
+        Some(start) => (modifiers[..start].trim(), modifiers[start..].trim()),
+        None => (modifiers, ""),
+    }
+}
+
+/// Builds the chart-attack text that applies a course entry's note
+/// transforms: one attack spanning the song for its own mods, then its timed
+/// attacks.
+#[must_use]
+pub fn course_chart_attacks(modifiers: &str, song_length_seconds: f32) -> String {
+    let (static_mods, timed_attacks) = split_course_modifiers(modifiers);
+    let mut attacks = String::new();
+    if !static_mods.trim().is_empty() {
+        attacks = format!(
+            "TIME=-1000000:LEN={}:MODS={static_mods}",
+            song_length_seconds.max(0.0) + 2_000_000.0
+        );
+    }
+    if !timed_attacks.is_empty() {
+        if !attacks.is_empty() {
+            attacks.push('\n');
+        }
+        attacks.push_str(timed_attacks);
+    }
+    attacks
+}
+
+/// Builds the mask windows of a course entry. The entry's own mods come
+/// first so its timed attacks override them while they run.
+#[must_use]
+pub fn build_course_modifier_mask_windows(modifiers: &str) -> Vec<AttackMaskWindow> {
+    let (static_mods, timed_attacks) = split_course_modifiers(modifiers);
+    let mut windows = Vec::new();
+    windows.extend(build_course_modifier_mask_window(static_mods));
+    windows.extend(build_attack_mask_windows(&parse_chart_attack_windows(
+        timed_attacks,
+    )));
+    windows
+}
+
 #[must_use]
 pub fn build_course_modifier_mask_window(modifiers: &str) -> Option<AttackMaskWindow> {
     let mods = parse_attack_mods(modifiers);
