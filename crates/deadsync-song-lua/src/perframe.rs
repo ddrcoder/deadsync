@@ -190,13 +190,22 @@ pub fn relative_player_target(value: Option<f32>, baseline: Option<f32>) -> Opti
 
 #[must_use]
 pub fn update_function_end_beat(context: &SongLuaCompileContext) -> f32 {
+    song_beat_at_elapsed_seconds(update_function_end_seconds(context), context).max(0.0)
+}
+
+/// Elapsed seconds, counted from beat zero, at which update sampling stops.
+///
+/// Sampling starts at beat zero. A chart whose beat zero lies before the
+/// start of its music (a large positive `#OFFSET`) only starts playing that
+/// long after sampling began, so the horizon grows by the same amount to
+/// keep covering the whole of the music.
+fn update_function_end_seconds(context: &SongLuaCompileContext) -> f32 {
     let seconds = context.music_length_seconds.max(0.0);
-    let seconds = if context.song_timing.is_some() {
-        seconds / song_music_rate(context)
-    } else {
-        seconds
+    let Some(timing) = &context.song_timing else {
+        return seconds;
     };
-    song_beat_at_elapsed_seconds(seconds, context).max(0.0)
+    let before_music = (-timing.get_time_for_beat_exact(0.0)).max(0.0);
+    (seconds + before_music) / song_music_rate(context)
 }
 
 #[must_use]
@@ -235,7 +244,7 @@ pub(crate) fn update_function_replay_beats(
     let end_seconds = f64::from(if end == update_function_end_beat(context) {
         // Keep the supplied horizon. Converting its rounded beat back to
         // seconds can truncate the final frame and skip boundary callbacks.
-        context.music_length_seconds / song_music_rate(context)
+        update_function_end_seconds(context)
     } else {
         song_elapsed_seconds_at(end, context)
     });
