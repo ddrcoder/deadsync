@@ -7,6 +7,7 @@ pub(in crate::screens::options) const ADVANCED_OPTIONS_ROWS: &[SubRow] = &[
         choices: &[
             localized_choice("OptionsAdvanced", "FailImmediate"),
             localized_choice("OptionsAdvanced", "FailImmediateContinue"),
+            localized_choice("Common", "Off"),
         ],
         inline: true,
     },
