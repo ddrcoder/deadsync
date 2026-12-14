@@ -51,6 +51,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use deadlib_hash::Xxh64 as XxHash64;
 
+/// Read-only access for offline tools; unused by the game.
+pub mod tooling;
+
 type CompiledSongLua<S> = crate::CompiledSongLua<
     crate::SongLuaOverlayActor<crate::SongLuaOverlayKind<S, TexturedMeshVertex, TextAttribute>>,
 >;
