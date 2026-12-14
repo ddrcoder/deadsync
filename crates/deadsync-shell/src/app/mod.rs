@@ -7355,6 +7355,7 @@ impl App {
                 );
             }
         }
+        profile_data::timing_history::record_stage_timing_history(&stage);
         self.state.session.record_stage_result(stage);
         self.finish_course_result(failed)
     }
