@@ -15,6 +15,7 @@ pub mod pane_qr;
 pub mod pane_stats;
 pub mod pane_timing;
 pub mod pane_timing_arrows;
+mod pane_timing_beat;
 mod utils;
 
 #[inline]
@@ -52,3 +53,4 @@ pub(crate) use pane_qr::{QrPanePresentation, push_gs_qr_pane};
 pub(crate) use pane_stats::{StatsPanePresentation, push_stats_pane_with_palette};
 pub(crate) use pane_timing::{TimingPaneText, push_timing_pane_with_palette};
 pub(crate) use pane_timing_arrows::{TimingArrowsText, push_timing_arrows_pane};
+pub(crate) use pane_timing_beat::{TimingBeatPane, push_timing_beat_pane};

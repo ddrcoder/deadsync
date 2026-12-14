@@ -2024,6 +2024,7 @@ mod tests {
             EvalPane::ArrowCloud,
             EvalPane::Timing,
             EvalPane::TimingEx,
+            EvalPane::TimingBeat,
             EvalPane::TestInput,
         ];
 
@@ -2071,6 +2072,7 @@ mod tests {
             EvalPane::ArrowCloud,
             EvalPane::Timing,
             EvalPane::TimingEx,
+            EvalPane::TimingBeat,
             EvalPane::TestInput,
         ];
 
@@ -2100,6 +2102,7 @@ mod tests {
             EvalPane::ArrowCloud,
             EvalPane::Timing,
             EvalPane::TimingEx,
+            EvalPane::TimingBeat,
             EvalPane::TestInput,
         ];
 
@@ -2130,6 +2133,7 @@ mod tests {
             EvalPane::Timing,
             EvalPane::TimingEx,
             EvalPane::TimingHardEx,
+            EvalPane::TimingBeat,
             EvalPane::TestInput,
         ];
 
@@ -2251,6 +2255,7 @@ pub(crate) enum EvalPane {
     Timing,
     TimingEx,
     TimingHardEx,
+    TimingBeat,
     TimingArrows,
     TestInput,
 }
@@ -2300,7 +2305,7 @@ fn eval_pane_cycle(
     has_test_input: bool,
     has_arrow_timing: bool,
 ) -> Vec<EvalPane> {
-    let mut panes = Vec::with_capacity(14);
+    let mut panes = Vec::with_capacity(15);
     panes.push(EvalPane::Standard);
     panes.push(EvalPane::FaPlus);
     if has_hard_ex {
@@ -2329,6 +2334,7 @@ fn eval_pane_cycle(
     if has_hard_ex {
         panes.push(EvalPane::TimingHardEx);
     }
+    panes.push(EvalPane::TimingBeat);
     if has_arrow_timing {
         panes.push(EvalPane::TimingArrows);
     }
@@ -2718,6 +2724,7 @@ pub struct State {
     column_presentation: [Option<eval_panes::ColumnPanePresentation>; MAX_PLAYERS],
     stats_presentation: [Option<eval_panes::StatsPanePresentation>; MAX_PLAYERS],
     timing_pane_text: [Option<eval_panes::TimingPaneText>; MAX_PLAYERS],
+    timing_beat_pane: [eval_panes::TimingBeatPane; MAX_PLAYERS],
     machine_records_text: [Option<eval_panes::MachineRecordsPaneText>; MAX_PLAYERS],
     qr_presentation: [Option<eval_panes::QrPanePresentation>; MAX_PLAYERS],
     step_artist_text: [StepArtistText; MAX_PLAYERS],
@@ -2823,6 +2830,7 @@ impl Clone for State {
             column_presentation: self.column_presentation.clone(),
             stats_presentation: self.stats_presentation.clone(),
             timing_pane_text: self.timing_pane_text.clone(),
+            timing_beat_pane: self.timing_beat_pane.clone(),
             machine_records_text: self.machine_records_text.clone(),
             qr_presentation: self.qr_presentation.clone(),
             step_artist_text: self.step_artist_text.clone(),
@@ -3323,6 +3331,7 @@ pub fn init(
         column_presentation,
         stats_presentation,
         timing_pane_text,
+        timing_beat_pane: Default::default(),
         machine_records_text,
         qr_presentation,
         step_artist_text,
@@ -3641,6 +3650,7 @@ pub fn init_from_score_info(
         column_presentation,
         stats_presentation,
         timing_pane_text,
+        timing_beat_pane: Default::default(),
         machine_records_text,
         qr_presentation,
         step_artist_text,
@@ -6366,6 +6376,15 @@ pub fn push_actors(
                         state.context.players[player_idx].judgment_palette,
                     );
                 }
+                EvalPane::TimingBeat => eval_panes::push_timing_beat_pane(
+                    actors,
+                    si,
+                    &state.timing_beat_pane[player_idx],
+                    controller,
+                    policy.transparent_panels,
+                    policy.shade_scatterplot_judgments,
+                    state.context.players[player_idx].judgment_palette,
+                ),
                 EvalPane::TimingArrows => {
                     if let Some(text) = state.timing_arrows_text[player_idx].as_ref() {
                         eval_panes::push_timing_arrows_pane(

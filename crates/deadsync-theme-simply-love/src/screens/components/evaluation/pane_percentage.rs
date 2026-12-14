@@ -143,6 +143,7 @@ fn pane_percentage_actor(
         EvalPane::Timing
             | EvalPane::TimingEx
             | EvalPane::TimingHardEx
+            | EvalPane::TimingBeat
             | EvalPane::MachineRecords
             | EvalPane::QrCode
             | EvalPane::GrooveStats
@@ -188,6 +189,7 @@ fn pane_percentage_actor(
         EvalPane::Timing => {}
         EvalPane::TimingEx => {}
         EvalPane::TimingHardEx => {}
+        EvalPane::TimingBeat => {}
         EvalPane::TimingArrows => {}
         EvalPane::MachineRecords => {}
         EvalPane::QrCode => {}

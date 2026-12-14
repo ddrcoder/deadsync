@@ -40,7 +40,7 @@ pub(crate) fn timing_display_window_ms(worst_window_ms: f32, scale: TimingHistog
 }
 
 #[inline(always)]
-fn color_for_abs_ms(
+pub(super) fn color_for_abs_ms(
     abs_ms: f32,
     timing_windows_ms: [f32; 5],
     scale: TimingHistogramScale,
