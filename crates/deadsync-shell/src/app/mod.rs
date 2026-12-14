@@ -12360,6 +12360,7 @@ mod tests {
                 row_index: 0,
                 quantization_idx: 0,
                 parity_foot: timing_rules::ScatterFoot::Unknown,
+                beat: 0.0,
             }],
             scatter_worst_window_ms: 45.0,
             histogram: timing_rules::HistogramMs {
