@@ -2381,29 +2381,55 @@ fn invoke_bound(call: &mut HostCall<'_>) -> Result<(), Error> {
     call.call_and_return(call.captures()[3], &args)
 }
 
+/// Where a raw instance keeps its name; the first field that is set wins.
+const RAW_NAME_FIELDS: [&[u8]; 3] = [b"__songlua_load_name", b"__songlua_native_name", b"Name"];
+
 fn actor_name(call: &mut HostCall<'_>, actor: TableId) -> Result<Vec<u8>, Error> {
-    let (raw, name) = {
+    let native = {
         let guard = call.store();
         let actor = &guard.actors[&actor];
-        (
-            actor.raw_instance || actor.pending_init || actor.offline_instance,
-            actor.state.name.clone(),
-        )
+        (!(actor.raw_instance || actor.pending_init || actor.offline_instance))
+            .then(|| actor.state.name.clone())
     };
-    if raw {
-        for key in [
-            b"__songlua_load_name".as_slice(),
-            b"__songlua_native_name",
-            b"Name",
-        ] {
-            let value = get(call, actor, key)?;
-            if value != Value::Nil {
-                return Ok(assets::text(call, value)?.into_bytes());
-            }
-        }
-        return Ok(Vec::new());
+    if let Some(name) = native {
+        return Ok(name);
     }
-    Ok(name)
+    for key in RAW_NAME_FIELDS {
+        let value = get_static(call, actor, key)?;
+        if value != Value::Nil {
+            return Ok(assets::text(call, value)?.into_bytes());
+        }
+    }
+    Ok(Vec::new())
+}
+
+/// `actor_name(call, actor)? == name` without copying the actor's name.
+/// GetChild asks this of every child, on some charts every frame.
+fn actor_is_named(call: &mut HostCall<'_>, actor: TableId, name: &[u8]) -> Result<bool, Error> {
+    let native = {
+        let guard = call.store();
+        let actor = &guard.actors[&actor];
+        (!(actor.raw_instance || actor.pending_init || actor.offline_instance))
+            .then(|| actor.state.name == name)
+    };
+    if let Some(named) = native {
+        return Ok(named);
+    }
+    for key in RAW_NAME_FIELDS {
+        let value = get_static(call, actor, key)?;
+        if value != Value::Nil {
+            let id = call
+                .coerce_string(value)?
+                .ok_or_else(|| call.error(b"string expected"))?;
+            // A name that is not UTF-8 is the same error `actor_name` raises.
+            let invalid = match std::str::from_utf8(call.string_bytes(id).unwrap()) {
+                Ok(text) => return Ok(text.as_bytes() == name),
+                Err(error) => error.to_string(),
+            };
+            return Err(call.error(invalid.as_bytes()));
+        }
+    }
+    Ok(name.is_empty())
 }
 
 fn parent_scene(
@@ -2775,7 +2801,7 @@ fn callback(call: &mut HostCall<'_>) -> Result<(), Error> {
             let name = bytes(call, arg(call, 1))?;
             let mut ids = Vec::new();
             for id in children(call, actor)? {
-                if actor_name(call, id)? == name {
+                if actor_is_named(call, id, &name)? {
                     ids.push(id);
                 }
             }
