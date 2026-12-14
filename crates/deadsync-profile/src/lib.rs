@@ -45,6 +45,7 @@ pub mod pad_config;
 pub mod pad_config_sync;
 pub mod picker;
 pub mod requests;
+pub mod timing_history;
 pub mod update;
 
 mod profile_ini;

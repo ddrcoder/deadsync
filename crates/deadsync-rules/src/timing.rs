@@ -2634,6 +2634,8 @@ pub struct ScatterPoint {
     pub quantization_idx: u8,
     /// Foot placement for the by-foot scatter plot.
     pub parity_foot: ScatterFoot,
+    /// Chart beat of the judged note row.
+    pub beat: f32,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2763,6 +2765,7 @@ pub fn visit_scatter_points(
             row_index: row,
             quantization_idx: notes[idx].quantization_idx,
             parity_foot,
+            beat: notes[idx].beat,
         });
 
         row_start = row_end;

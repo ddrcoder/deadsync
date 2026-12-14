@@ -624,6 +624,7 @@ mod tests {
             row_index: 0,
             quantization_idx: 0,
             parity_foot: ScatterFoot::Unknown,
+            beat: 0.0,
         }
     }
 
